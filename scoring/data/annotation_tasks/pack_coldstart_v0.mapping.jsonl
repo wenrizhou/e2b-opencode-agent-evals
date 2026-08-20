@@ -1,0 +1,8 @@
+{"item_id": "pair_cs_case_geocode", "mode": "pairwise", "sys_1": "weak-mock-llm", "sys_2": "mock-llm", "left_is_first_arg_model": false}
+{"item_id": "pair_cs_case_goods", "mode": "pairwise", "sys_1": "mock-llm", "sys_2": "weak-mock-llm", "left_is_first_arg_model": true}
+{"item_id": "pair_cs_case_union_act", "mode": "pairwise", "sys_1": "mock-llm", "sys_2": "weak-mock-llm", "left_is_first_arg_model": true}
+{"item_id": "pair_cs_case_weather_email", "mode": "pairwise", "sys_1": "mock-llm", "sys_2": "weak-mock-llm", "left_is_first_arg_model": true}
+{"item_id": "pair_cs_list_only", "mode": "pairwise", "sys_1": "weak-mock-llm", "sys_2": "mock-llm", "left_is_first_arg_model": false}
+{"item_id": "pair_cs_mkdir_report", "mode": "pairwise", "sys_1": "weak-mock-llm", "sys_2": "mock-llm", "left_is_first_arg_model": false}
+{"item_id": "pair_cs_weather_beijing", "mode": "pairwise", "sys_1": "weak-mock-llm", "sys_2": "mock-llm", "left_is_first_arg_model": false}
+{"item_id": "pair_cs_weather_to_file", "mode": "pairwise", "sys_1": "mock-llm", "sys_2": "weak-mock-llm", "left_is_first_arg_model": true}

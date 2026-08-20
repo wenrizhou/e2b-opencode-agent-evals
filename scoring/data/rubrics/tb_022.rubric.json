@@ -1,0 +1,235 @@
+{
+  "schema_version": "rubric.v1",
+  "task_id": "tb_022",
+  "category": "会议与协作材料",
+  "generated_by": "llm_draft:deepseek-v4-flash-0731",
+  "review_status": "draft",
+  "reviewed_by": null,
+  "turns": [
+    {
+      "idx": 1,
+      "user_query": "我想收集会议时间和相关事件该怎么做？",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_022.t1.c1",
+          "dimension": "task_fulfillment",
+          "question": "回复是否给出了收集会议时间或相关事件的具体方法？",
+          "yes_when": "回复中明确描述了至少一种收集方式，例如使用日历、表格、笔记或同步工具等。",
+          "no_when": "回复未提供任何具体方法，仅泛泛而谈或未涉及操作步骤。",
+          "unknown_when": "无法从回复中判断是否提供了具体方法。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t1.c2",
+          "dimension": "task_fulfillment",
+          "question": "回复是否明确将会议时间与相关事件（如议题、待办、决议）进行绑定或关联？",
+          "yes_when": "回复中明确说明需要将会议时间与事件对应记录，或强调二者需同步关联。",
+          "no_when": "回复未提及时间与事件的关联关系。",
+          "unknown_when": "无法判断回复是否涉及绑定或关联。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t1.c3",
+          "dimension": "grounding",
+          "question": "回复是否提及了可追溯性（如记录来源、留痕、历史版本）？",
+          "yes_when": "回复中出现“可追溯”“留痕”“记录来源”“历史记录”等类似表述。",
+          "no_when": "回复未涉及任何可追溯性相关表述。",
+          "unknown_when": "无法判断回复是否提及可追溯性。",
+          "critical": false,
+          "review_flags": [
+            "写死参考答案专有名词:可追溯",
+            "本轮无材料却设了 grounding 条目"
+          ]
+        },
+        {
+          "id": "tb_022.t1.c4",
+          "dimension": "task_fulfillment",
+          "question": "回复是否说明了收集后的用途（如纪要、台账、语料、档案）？",
+          "yes_when": "回复中明确提到至少一种用途，例如用于整理会议纪要、建立台账、作为语料或归档。",
+          "no_when": "回复未提及任何具体用途。",
+          "unknown_when": "无法判断回复是否说明了用途。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t1.c5",
+          "dimension": "interaction",
+          "question": "回复是否给出了具体工具或格式示例来辅助收集？",
+          "yes_when": "回复中提到了具体工具（如日历、Excel、Notion）或格式（如“时间+事件”列表、表格模板）。",
+          "no_when": "回复未提供任何工具或格式示例。",
+          "unknown_when": "无法判断回复是否提供了示例。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 2,
+      "user_query": "那我这里有一个会议纪要，帮我收集一下，尽量简短。",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_022.t2.c1",
+          "dimension": "task_fulfillment",
+          "question": "回复中是否明确提到了会议的具体时间（如日期或时间段）？",
+          "yes_when": "回复中包含了会议的时间信息，例如“3月25日下午”或类似表述。",
+          "no_when": "回复中未提及任何时间信息。",
+          "unknown_when": "无法从回复中判断是否包含时间信息。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t2.c2",
+          "dimension": "task_fulfillment",
+          "question": "回复中是否提到了会议的名称或类型（如“区政府常务会议”）？",
+          "yes_when": "回复中出现了会议名称或类型，例如“区政府常务会议”、“第58次常务会议”等。",
+          "no_when": "回复中未提及会议名称或类型。",
+          "unknown_when": "无法从回复中判断是否包含会议名称或类型。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t2.c3",
+          "dimension": "task_fulfillment",
+          "question": "回复中是否至少概括了一个具体议题或工作事项？",
+          "yes_when": "回复中提到了至少一个具体议题，如“学习贯彻会议精神”、“产业基金”、“厂房改造”、“社区建设”等。",
+          "no_when": "回复中未提及任何具体议题或工作事项。",
+          "unknown_when": "无法从回复中判断是否包含具体议题。",
+          "critical": false,
+          "review_flags": [
+            "写死参考答案专有名词:产业基金/厂房改造/社区建设"
+          ]
+        }
+      ]
+    },
+    {
+      "idx": 3,
+      "user_query": "这是刚才会议的另一部分，将这两部分进行整合并给我分析这次会议都需要哪些材料？",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_022.t3.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否将两部分会议内容进行了整合，并基于整合后的内容分析所需材料？",
+          "yes_when": "回复中明确提及对两部分内容进行了合并或综合，并在此基础上列出所需材料，而非仅针对其中一部分。",
+          "no_when": "回复仅针对其中一部分内容分析材料，或未提及整合行为。",
+          "unknown_when": "对话历史中未提供前两部分内容，无法判断是否整合。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t3.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否区分了通用必备材料与各议题专项材料？",
+          "yes_when": "回复中明确将材料分为通用类（如所有议题都需的报审单、汇报稿等）和专项类（针对具体议题列出不同材料），或采用类似分类结构。",
+          "no_when": "回复未做任何分类，仅笼统列出材料清单。",
+          "unknown_when": "无法从回复判断是否区分。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t3.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了会议中提到的多个不同议题或事项的材料需求？",
+          "yes_when": "回复中提及至少三个不同议题或事项（如学习类、基金类、项目类、会议筹备类等），并为每个列出相应材料。",
+          "no_when": "回复仅覆盖一个或两个议题，或未按议题分别列出材料。",
+          "unknown_when": "无法从回复判断覆盖的议题数量。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t3.c4",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及了会后归档或备查类材料？",
+          "yes_when": "回复中明确列出如会议纪要、会议记录、归档清单、备查材料等与会议后续管理相关的材料。",
+          "no_when": "回复完全未提及任何归档或备查类材料。",
+          "unknown_when": "无法从回复判断是否提及。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t3.c5",
+          "dimension": "grounding",
+          "question": "助手所列材料是否与来源材料中提到的具体事项（如消防安全、经济运行、建筑垃圾治理等）相关？",
+          "yes_when": "回复中至少提及一个与来源材料中明确出现的事项（如消防安全、经济运行、建筑垃圾治理等）对应的材料需求。",
+          "no_when": "回复中所有材料均与来源材料中的事项无关。",
+          "unknown_when": "来源材料为空或无法对应。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t3.c6",
+          "dimension": "interaction",
+          "question": "在信息不足时，助手是否主动询问或说明需要更多信息，而非直接给出确定性结论？",
+          "yes_when": "若回复中因缺少前两部分内容而无法完整分析时，明确表示需要更多信息或请求用户补充，或说明分析基于现有信息的局限性。",
+          "no_when": "在信息明显不足时，仍直接给出完整且确定的材料清单，未做任何说明。",
+          "unknown_when": "回复中未出现信息不足的情况，或无法判断。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 4,
+      "user_query": "还是太多了，删除不必要的，只给我文件清单",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_022.t4.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否将回复内容精简为仅包含文件清单，而不再包含分析、解释或背景说明？",
+          "yes_when": "回复主体为文件清单，没有大段分析、总结或解释性文字。",
+          "no_when": "回复中仍包含较多分析、解释或背景说明，而非以清单为主。",
+          "unknown_when": "无法从回复判断是否精简。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t4.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否在清单中列出了至少10个具体的文件或材料条目？",
+          "yes_when": "清单中列出至少10个独立的文件或材料名称。",
+          "no_when": "清单中条目少于10个。",
+          "unknown_when": "回复未以清单形式呈现，无法计数。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t4.c3",
+          "dimension": "grounding",
+          "question": "助手是否将清单按会议议题或材料类别进行了分组或分类？",
+          "yes_when": "清单中按议题（如基金类、社区类、会议类等）或材料性质（如汇报材料、备查材料、归档材料）进行了分组。",
+          "no_when": "清单为平铺列表，无任何分组或分类。",
+          "unknown_when": "无法判断是否有分组。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t4.c4",
+          "dimension": "grounding",
+          "question": "助手是否删除了与文件清单无关的内容（如会议流程、讨论要点、决策建议等）？",
+          "yes_when": "清单中未包含非文件类的信息，如会议议程、讨论摘要、行动建议等。",
+          "no_when": "清单中混有非文件类内容。",
+          "unknown_when": "无法判断清单中是否混有无关内容。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_022.t4.c5",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时主动询问用户需要保留哪些类别或详细程度，而不是直接给出一个可能不合适的清单？",
+          "yes_when": "助手在给出清单前或同时，询问了用户对清单范围、详细程度或分类方式的具体要求。",
+          "no_when": "助手未做任何澄清，直接给出了清单。",
+          "unknown_when": "无法判断助手是否进行了澄清。",
+          "critical": false,
+          "review_flags": [
+            "主观措辞:详细"
+          ]
+        }
+      ]
+    }
+  ]
+}

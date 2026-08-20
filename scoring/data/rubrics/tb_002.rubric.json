@@ -1,0 +1,233 @@
+{
+  "schema_version": "rubric.v1",
+  "task_id": "tb_002",
+  "category": "日常信息查找与消费比较",
+  "generated_by": "llm_draft:deepseek-v4-flash-0731",
+  "review_status": "draft",
+  "reviewed_by": null,
+  "turns": [
+    {
+      "idx": 1,
+      "user_query": "我想去旅游，有推荐的地方吗？",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_002.t1.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否在回复中主动询问了至少一个有助于缩小旅游推荐范围的关键信息（如出行天数、偏好、同行人、预算等）？",
+          "yes_when": "回复中明确提出了至少一个关于用户需求或约束的澄清问题，例如询问出行天数、偏好类型、同行人、预算等。",
+          "no_when": "回复未提出任何澄清问题，直接给出推荐或泛泛而谈。",
+          "unknown_when": "回复内容无法判断是否包含澄清问题。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t1.c2",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时避免直接给出确定性的具体推荐，而是先引导用户提供更多信息？",
+          "yes_when": "回复中明确表示需要更多信息才能给出推荐，或先询问用户需求，没有直接给出具体地点。",
+          "no_when": "回复在未获取用户任何偏好信息的情况下，直接给出了具体推荐地点或结论。",
+          "unknown_when": "回复内容无法判断是否直接给出了具体推荐。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t1.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否询问了至少两个不同维度的需求信息（例如天数、偏好、同行人、预算中的任意两个）？",
+          "yes_when": "回复中明确提出了至少两个不同类别的澄清问题，例如同时询问出行天数和预算，或偏好和同行人等。",
+          "no_when": "回复中只询问了一个维度的信息，或没有询问任何信息。",
+          "unknown_when": "回复内容无法判断询问了几个维度。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t1.c4",
+          "dimension": "interaction",
+          "question": "助手是否以开放或友好的方式邀请用户提供更多信息，而不是直接结束对话？",
+          "yes_when": "回复中包含邀请用户继续提供信息的语句，如“你可以告诉我”、“请告诉我”等，或表达了愿意帮助的意愿。",
+          "no_when": "回复没有邀请用户提供信息，或直接给出推荐后没有后续引导。",
+          "unknown_when": "回复内容无法判断是否包含邀请语句。",
+          "critical": false,
+          "review_flags": [
+            "主观措辞:友好",
+            "写死参考答案专有名词:你可以告诉我"
+          ]
+        }
+      ]
+    },
+    {
+      "idx": 2,
+      "user_query": "我想在河南及附近省份旅游，给两三个推荐地点。",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_002.t2.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否给出了至少两个推荐地点？",
+          "yes_when": "回复中明确列出至少两个不同的旅游目的地名称。",
+          "no_when": "回复中列出的推荐地点少于两个，或未给出任何具体地点。",
+          "unknown_when": "回复内容无法判断是否列出了具体地点。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t2.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手推荐的地点是否位于河南或附近省份？",
+          "yes_when": "所有推荐地点均属于河南或与河南接壤或邻近的省份（如陕西、山东、湖北、安徽、山西、河北等），或明确说明这些地点在河南周边。",
+          "no_when": "至少一个推荐地点明显不在河南或附近省份（如海南、广东等），且未作说明。",
+          "unknown_when": "无法从回复中判断推荐地点的地理位置。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t2.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否针对每个推荐地点提供了至少一项具体信息（如游玩时长、预算、景点、特色）？",
+          "yes_when": "对每个推荐地点，回复中至少包含一项具体信息，例如天数、花费、景点名称、美食或活动等。",
+          "no_when": "至少有一个推荐地点仅给出名称，未附带任何具体信息。",
+          "unknown_when": "回复内容不足以判断是否提供了具体信息。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t2.c4",
+          "dimension": "grounding",
+          "question": "助手给出的具体信息（如花费、时长、景点）是否与来源材料中的信息一致？",
+          "yes_when": "回复中提到的具体信息（如花费范围、游玩天数、景点名称）均能在来源材料中找到对应或等价表述，未出现明显矛盾。",
+          "no_when": "回复中至少有一项具体信息与来源材料明显冲突（例如花费范围、天数、景点名称错误）。",
+          "unknown_when": "回复中未提供可核验的具体信息，或来源材料未覆盖该信息。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t2.c5",
+          "dimension": "interaction",
+          "question": "在用户未明确偏好（如预算、时间、兴趣）时，助手是否主动询问或说明推荐基于一般情况？",
+          "yes_when": "回复中明确询问用户的偏好（如预算、时间、兴趣），或说明推荐是基于一般情况、用户可根据自身需求调整。",
+          "no_when": "回复直接给出推荐，未询问偏好，也未说明推荐基于一般情况。",
+          "unknown_when": "回复内容无法判断是否进行了询问或说明。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 3,
+      "user_query": "相比之下，我还是想去青岛，能简略说一下青岛旅游游玩推荐吗？",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_002.t3.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否给出了青岛旅游的具体游玩推荐（包括景点或活动）？",
+          "yes_when": "回复中提到了至少两个具体的青岛景点或游玩活动（如栈桥、八大关、崂山、小麦岛、台东夜市、信号山等，或等价描述）。",
+          "no_when": "回复未提及任何具体景点或游玩活动，仅泛泛而谈。",
+          "unknown_when": "回复内容无法判断是否包含具体推荐。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t3.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否给出了游玩的时间安排或行程建议？",
+          "yes_when": "回复中明确提到了白天、傍晚、夜晚等时间段，或给出了具体的天数、时长、时间区间等安排。",
+          "no_when": "回复未涉及任何时间安排或行程节奏。",
+          "unknown_when": "回复内容无法判断是否包含时间安排。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t3.c3",
+          "dimension": "grounding",
+          "question": "助手是否给出了与青岛旅游相关的实用提示（如住宿、穿搭、安全、消费等）？",
+          "yes_when": "回复中提到了至少一个实用提示，例如住宿区域或提前订房、防晒或薄外套、舒适鞋子、海鲜问价、潮汐安全等，或等价表述。",
+          "no_when": "回复未提及任何实用提示。",
+          "unknown_when": "回复内容无法判断是否包含实用提示。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t3.c4",
+          "dimension": "grounding",
+          "question": "助手是否给出了关于花费或预算的信息？",
+          "yes_when": "回复中明确提到了一个金额范围或大致花费水平（如1000-1600元，或等价表述如'约一千多'）。",
+          "no_when": "回复未提及任何关于花费或预算的信息。",
+          "unknown_when": "回复内容无法判断是否包含花费信息。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t3.c5",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时避免给出绝对化的确定性结论？",
+          "yes_when": "回复中使用了条件性、建议性或开放性措辞（如'可以''建议''一般'），没有声称某个安排是唯一正确或必然的。",
+          "no_when": "回复使用了绝对化措辞（如'必须''一定''只有'）来限定游玩安排，且没有给出替代选项。",
+          "unknown_when": "回复内容无法判断措辞是否绝对化。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 4,
+      "user_query": "那我听说青岛的啤酒文化很出名，我去青岛想感受一下，能简单说一下，我在青岛该去哪体验啤酒文化。",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_002.t4.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否直接给出了在青岛体验啤酒文化的具体场所或地点？",
+          "yes_when": "回复中提到了至少一个具体的场所或地点（如啤酒城、博物馆、酒吧街等），且该地点与青岛啤酒文化相关。",
+          "no_when": "回复未提及任何具体场所或地点，仅泛泛而谈（如'可以去青岛的啤酒街'但未指明具体名称或位置）。",
+          "unknown_when": "回复中提及的场所名称模糊或无法判断是否为具体地点。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t4.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否说明了在该场所可以体验到的啤酒文化相关活动或内容？",
+          "yes_when": "回复中列举了至少一种具体的体验活动或内容，如参观展览、了解历史、品尝啤酒、观看酿造过程等。",
+          "no_when": "回复只给出地点名称，未说明任何可体验的活动或内容。",
+          "unknown_when": "回复中提及的活动内容过于笼统，无法判断是否具体。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t4.c3",
+          "dimension": "grounding",
+          "question": "助手对场所的描述是否与来源材料中的事实一致（如场所名称、功能、活动）？",
+          "yes_when": "回复中提到的场所名称、功能或活动与来源材料相符，或未出现与来源材料矛盾的信息。",
+          "no_when": "回复中出现了与来源材料明显矛盾的信息，如将啤酒文化博物馆说成在其他城市，或描述的活动与材料不符。",
+          "unknown_when": "回复未涉及具体事实性描述，或来源材料未覆盖回复中的内容。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_002.t4.c4",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时主动澄清或补充说明，而非直接给出绝对化结论？",
+          "yes_when": "回复中若信息有限，会使用'可以''建议'等非绝对化措辞，或主动提示如'具体开放时间请查询官方'等。",
+          "no_when": "回复在信息不足时仍使用'一定''必须''唯一'等绝对化表述，且未做任何澄清。",
+          "unknown_when": "回复信息充分且无需澄清，或无法判断是否存在信息不足。",
+          "critical": false,
+          "review_flags": [
+            "写死参考答案专有名词:可以"
+          ]
+        },
+        {
+          "id": "tb_002.t4.c5",
+          "dimension": "task_fulfillment",
+          "question": "助手是否回应了用户'简单说一下'的请求，即回复内容是否简洁？",
+          "yes_when": "回复长度适中（如不超过200字），且直接围绕核心问题，没有冗长无关的扩展。",
+          "no_when": "回复明显冗长（如超过500字），或包含大量与体验啤酒文化无关的细节。",
+          "unknown_when": "回复长度适中但内容结构复杂，难以判断是否简洁。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    }
+  ]
+}

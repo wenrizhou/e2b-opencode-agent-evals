@@ -1,0 +1,109 @@
+# -----------------------------------------------------------------------------
+# Secrets and local credentials
+# -----------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.kubeconfig
+id_rsa*
+id_ed25519*
+
+.netrc
+.npmrc
+.pypirc
+auth.json
+credentials.json
+credentials.*.json
+*credentials*.json
+*service-account*.json
+*service_account*.json
+secrets.json
+secrets.*.json
+
+.aws/
+.kube/
+.config/gcloud/
+.docker/config.json
+
+# HTTP/network captures can contain Authorization headers and cookies.
+*.har
+*.pcap
+*.pcapng
+*.dump
+*.sqlite
+*.sqlite3
+*.db
+*.db-*
+
+# Archives may contain ignored credential files that Git cannot inspect.
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# -----------------------------------------------------------------------------
+# Agent/evaluation outputs: tool output and failure diagnostics may echo env vars
+# -----------------------------------------------------------------------------
+*.log
+*.run.log
+*.console.log
+*.failure.json
+*.trajectory.json
+batch_summary_*.json
+successful_*_trajectories*.jsonl
+
+/cluster_download_*/
+/trajectories*/
+/sandbox-image/results/
+/scoring/data/batch_runs/
+/scoring/data/results/
+/scoring/data/sandbox_transcripts/
+/scoring/data/text_runs/
+/scoring/data/transcripts/
+
+# Large local training corpora are not suitable for normal Git and may contain
+# copied conversations, headers, or tool output.
+/train*.jsonl
+
+# -----------------------------------------------------------------------------
+# Local runtimes, caches, generated dependencies, and nested repositories
+# -----------------------------------------------------------------------------
+.venv/
+venv/
+env/
+node_modules/
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+/sandbox-image/vendor/
+/sanbox-tigan-agent-demo-0723/
+
+# -----------------------------------------------------------------------------
+# OS/editor files
+# -----------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+/tool_use_data.jsonl

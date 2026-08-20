@@ -1,0 +1,16 @@
+{"item_id": "single_cs_case_geocode__a", "mode": "single", "sys_1": "weak-mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_case_geocode__b", "mode": "single", "sys_1": "mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_case_goods__a", "mode": "single", "sys_1": "mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_case_goods__b", "mode": "single", "sys_1": "weak-mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_case_union_act__a", "mode": "single", "sys_1": "weak-mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_case_union_act__b", "mode": "single", "sys_1": "mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_case_weather_email__a", "mode": "single", "sys_1": "weak-mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_case_weather_email__b", "mode": "single", "sys_1": "mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_list_only__a", "mode": "single", "sys_1": "weak-mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_list_only__b", "mode": "single", "sys_1": "mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_mkdir_report__a", "mode": "single", "sys_1": "weak-mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_mkdir_report__b", "mode": "single", "sys_1": "mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_weather_beijing__a", "mode": "single", "sys_1": "weak-mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_weather_beijing__b", "mode": "single", "sys_1": "mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_weather_to_file__a", "mode": "single", "sys_1": "weak-mock-llm", "left_is_first_arg_model": null}
+{"item_id": "single_cs_weather_to_file__b", "mode": "single", "sys_1": "mock-llm", "left_is_first_arg_model": null}

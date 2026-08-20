@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Block commits containing likely credentials without printing secret values."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+
+
+MAX_STAGED_FILE_BYTES = 25 * 1024 * 1024
+
+PATTERNS = {
+    "provider credential": re.compile(
+        rb"(?<![A-Za-z0-9_-])(?:"
+        rb"sk-[A-Za-z0-9_-]{20,}|"
+        rb"(?:AKIA|ASIA)[A-Z0-9]{16}|"
+        rb"AIza[0-9A-Za-z_-]{30,}|"
+        rb"gh[opusr]_[A-Za-z0-9]{20,}|"
+        rb"xox[baprs]-[A-Za-z0-9-]{10,}"
+        rb")"
+    ),
+    "private key": re.compile(
+        rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
+    ),
+    "authorization bearer token": re.compile(
+        rb"(?i)\bauthorization\s*:\s*bearer\s+[A-Za-z0-9._~+/=-]{12,}"
+    ),
+    "credential assignment": re.compile(
+        rb"(?ix)"
+        rb"(?:"
+        rb"[A-Z0-9_]*(?:API_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN|"
+        rb"CLIENT_SECRET|PRIVATE_KEY|PASSWORD)"
+        rb"|api[_-]?key|access[_-]?token|refresh[_-]?token|"
+        rb"client[_-]?secret|password"
+        rb")"
+        rb"[\"']?[ \t]*[=:][ \t]*[\"']?"
+        rb"(?P<value>[^\r\n\s\"',;]{8,})"
+    ),
+}
+
+PLACEHOLDER_MARKERS = (
+    b"[redacted]",
+    b"<key>",
+    b"<token>",
+    b"{env:",
+    b"${",
+    b"example",
+    b"dummy",
+    b"placeholder",
+    b"offline-check",
+    b"replace-me",
+    b"changeme",
+    b"your-",
+    b"your_",
+    b"your-key",
+    b"your_key",
+)
+
+TEST_FIXTURE_MARKERS = (
+    b"opaque-",
+    b"plain-",
+    b"another-",
+    b"third-",
+    b"query-secret-value",
+    b"json-secret-value",
+    b"must-not-be-persisted",
+    b"abcdefghijklmnopqrstuvwxyz",
+    b"{secret}",
+)
+
+CODE_REFERENCE_PREFIXES = (
+    b"os.getenv(",
+    b"os.environ",
+    b"getenv(",
+    b"self.",
+)
+
+PYTHON_REFERENCE_RE = re.compile(
+    rb"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$"
+)
+
+
+def git_bytes(*args: str) -> bytes:
+    return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL)
+
+
+def staged_paths() -> list[str]:
+    raw = git_bytes(
+        "diff",
+        "--cached",
+        "--name-only",
+        "--diff-filter=ACMR",
+        "-z",
+    )
+    return [part.decode("utf-8", errors="surrogateescape") for part in raw.split(b"\0") if part]
+
+
+def is_test_file(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return name.startswith("test_") or name.endswith("_test.py")
+
+
+def is_safe_reference(path: str, match: re.Match[bytes]) -> bool:
+    value = match.groupdict().get("value") or match.group(0)
+    lowered = value.strip().lower()
+    if any(marker in lowered for marker in PLACEHOLDER_MARKERS):
+        return True
+    if lowered.startswith(CODE_REFERENCE_PREFIXES):
+        return True
+    if path.endswith((".py", ".md")) and PYTHON_REFERENCE_RE.fullmatch(value.strip()):
+        return True
+    if is_test_file(path) and any(marker in lowered for marker in TEST_FIXTURE_MARKERS):
+        return True
+    return False
+
+
+def main() -> int:
+    findings: list[tuple[str, int, str]] = []
+    oversized: list[str] = []
+
+    for path in staged_paths():
+        try:
+            content = git_bytes("show", f":{path}")
+        except subprocess.CalledProcessError:
+            continue
+
+        if len(content) > MAX_STAGED_FILE_BYTES:
+            oversized.append(path)
+            continue
+
+        for label, pattern in PATTERNS.items():
+            for match in pattern.finditer(content):
+                if is_safe_reference(path, match):
+                    continue
+                line = content.count(b"\n", 0, match.start()) + 1
+                findings.append((path, line, label))
+
+    if not findings and not oversized:
+        return 0
+
+    print("Commit blocked: possible credentials or unsafe large files detected.", file=sys.stderr)
+    for path, line, label in findings:
+        print(f"  {path}:{line}: {label}", file=sys.stderr)
+    for path in oversized:
+        print(
+            f"  {path}: staged file exceeds {MAX_STAGED_FILE_BYTES // (1024 * 1024)} MiB; "
+            "review it or use Git LFS",
+            file=sys.stderr,
+        )
+    print("No secret values were printed. Remove them from the index before retrying.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

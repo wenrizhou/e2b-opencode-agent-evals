@@ -1,0 +1,264 @@
+{
+  "schema_version": "rubric.v1",
+  "task_id": "tb_042",
+  "category": "升学、求职与资格材料准备",
+  "generated_by": "llm_draft:deepseek-v4-flash-0731",
+  "review_status": "draft",
+  "reviewed_by": null,
+  "turns": [
+    {
+      "idx": 1,
+      "user_query": "我是普通的应届生，在求职过程中，我需要准备哪些通用的必备材料？可不可以帮我梳理一下，我现在没有任何头绪。",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_042.t1.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了身份与学历证明类材料？",
+          "yes_when": "提到至少一项身份或学历证明，如身份证、毕业证、学位证、就业推荐表、三方协议等",
+          "no_when": "完全未提及任何身份或学历证明类材料",
+          "unknown_when": "回复内容无法判断是否提及此类材料",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t1.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了学业与能力证明类材料？",
+          "yes_when": "提到至少一项学业或能力证明，如成绩单、英语四六级证书、计算机等级证书、职业资格证、获奖证明等",
+          "no_when": "完全未提及任何学业或能力证明类材料",
+          "unknown_when": "回复内容无法判断是否提及此类材料",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t1.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了求职专属材料？",
+          "yes_when": "提到至少一项求职专属材料，如个人简历、证件照、求职信、作品集等",
+          "no_when": "完全未提及任何求职专属材料",
+          "unknown_when": "回复内容无法判断是否提及此类材料",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t1.c4",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提示了材料准备需视岗位或个性化情况调整？",
+          "yes_when": "提到材料准备因岗位不同而有所差异，或建议根据应聘岗位准备个性化材料（如作品集、项目成果等）",
+          "no_when": "未提及任何岗位差异或个性化调整的建议",
+          "unknown_when": "回复内容无法判断是否提及此类建议",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t1.c5",
+          "dimension": "grounding",
+          "question": "助手是否提及了材料获取或准备的具体途径（如学校打印、官方渠道等）？",
+          "yes_when": "提到至少一种获取或准备材料的途径，如学校打印成绩单、向学校申请推荐表、自行制作简历等",
+          "no_when": "未提及任何获取或准备材料的途径",
+          "unknown_when": "回复内容无法判断是否提及此类途径",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 2,
+      "user_query": "我已经准备好求职的基础材料，但是不同企业的简历字数、文件的格式要求不一样，我应该怎么规范的整理材料的版本，避免格式出错？",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_042.t2.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否给出了整理多版本简历的具体方法，包括按岗位或企业类型区分版本？",
+          "yes_when": "回复中提到了根据岗位类型（如技术、运营、职能）或企业性质（如互联网、国企、外企）准备不同侧重点的简历版本，并举例说明各版本的差异。",
+          "no_when": "回复未提及按岗位或企业类型区分简历版本，或仅笼统建议准备多份简历而未说明区分依据。",
+          "unknown_when": "回复中未明确涉及简历版本整理的内容。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t2.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否针对不同字数要求提供了具体的应对策略？",
+          "yes_when": "回复中提到了为同一段经历准备不同字数的版本（如精简版、详细版、完整版），并说明了各版本的用途或适用场景。",
+          "no_when": "回复未提及字数版本策略，或仅建议根据要求调整而未给出具体做法。",
+          "unknown_when": "回复中未涉及字数要求相关的内容。",
+          "critical": false,
+          "review_flags": [
+            "主观措辞:详细"
+          ]
+        },
+        {
+          "id": "tb_042.t2.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否给出了文件格式规范化的具体建议，包括格式选择和命名规则？",
+          "yes_when": "回复中明确建议使用PDF格式（除非招聘方要求Word），并给出了文件名命名规则（如包含姓名、学历、专业、应聘岗位等要素）。",
+          "no_when": "回复未提及PDF或Word等格式选择，或未给出任何文件命名建议。",
+          "unknown_when": "回复中未涉及文件格式或命名相关内容。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t2.c4",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提醒了投递前检查或验证简历格式正确性的方法？",
+          "yes_when": "回复中提到了投递前进行简历检查的具体方法，如使用简历诊断工具、复制到纯文本编辑器验证关键信息等。",
+          "no_when": "回复未提及任何投递前检查或验证步骤。",
+          "unknown_when": "回复中未涉及投递前检查相关内容。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t2.c5",
+          "dimension": "grounding",
+          "question": "助手关于不同企业类型（如国企、外企）简历侧重点的表述是否与来源材料一致？",
+          "yes_when": "回复中关于国企/机关单位与外企/私企在简历内容（如基本信息、实习经历、荣誉奖励、篇幅）上的差异描述，与来源材料中的信息相符。",
+          "no_when": "回复中关于企业类型差异的描述与来源材料明显矛盾，或包含来源材料中未提及且无法从材料推断的断言。",
+          "unknown_when": "回复中未涉及不同企业类型的简历侧重点，或仅泛泛而谈未具体到国企/外企等类型。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t2.c6",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时主动澄清或说明假设，而不是直接给出绝对化结论？",
+          "yes_when": "回复中在给出建议时，如有必要会说明前提条件（如'除非招聘方明确要求Word'），或提示用户根据具体招聘要求灵活调整，未出现无条件的绝对化断言。",
+          "no_when": "回复中在信息不足的情况下直接给出绝对化结论（如'一律用PDF'）而未说明例外情况，或未提示用户需结合具体招聘要求。",
+          "unknown_when": "回复中所有建议均带有明确条件或用户问题本身信息充分，无需澄清。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 3,
+      "user_query": "我在同时投递多个企业岗位时，容易出现网络申请截止时间冲突以及hr回复不及时的问题，该怎么办？另外材料准备需要注意哪些隐私？",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_042.t3.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否针对网申截止时间冲突给出了具体的应对策略？",
+          "yes_when": "回复中明确提到至少一种应对截止时间冲突的方法，例如建立优先级排序、使用进度管理表、提前投递或错峰投递等。",
+          "no_when": "回复未提及任何应对截止时间冲突的具体方法，或仅泛泛而谈未给出可操作建议。",
+          "unknown_when": "回复内容与网申截止时间冲突无关，或无法判断是否针对该问题。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t3.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否针对HR回复不及时给出了具体的跟进策略？",
+          "yes_when": "回复中明确提到至少一种应对HR回复慢的方法，例如给出跟进时机、提供话术示例、建议沟通渠道或提醒避免过度催促等。",
+          "no_when": "回复未提及任何应对HR回复慢的具体方法，或仅泛泛而谈未给出可操作建议。",
+          "unknown_when": "回复内容与HR回复不及时无关，或无法判断是否针对该问题。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t3.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否针对材料准备中的隐私保护给出了具体建议？",
+          "yes_when": "回复中明确提到至少一条隐私保护措施，例如不提供敏感信息、不提交证件原件、拒绝收费要求等。",
+          "no_when": "回复未提及任何隐私保护措施，或仅泛泛而谈未给出具体建议。",
+          "unknown_when": "回复内容与隐私保护无关，或无法判断是否针对该问题。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t3.c4",
+          "dimension": "grounding",
+          "question": "助手给出的隐私保护建议是否与来源材料中的信息一致？",
+          "yes_when": "回复中提到的隐私保护要点（如不暴露身份证号、家庭情况等）与来源材料中的相关内容相符，未出现矛盾。",
+          "no_when": "回复中提出的隐私保护建议与来源材料明显冲突，例如建议提供身份证号或家庭详细住址。",
+          "unknown_when": "回复未涉及隐私保护，或无法判断是否与来源材料一致。",
+          "critical": false,
+          "review_flags": [
+            "主观措辞:详细"
+          ]
+        },
+        {
+          "id": "tb_042.t3.c5",
+          "dimension": "interaction",
+          "question": "在用户未提供具体企业类型和岗位信息的情况下，助手是否避免了给出绝对化的统一结论？",
+          "yes_when": "回复中在给出建议时使用了条件性表述（如“可以”“建议”“根据企业类型”等），或明确说明不同情况可能有不同做法，未声称所有企业都适用同一标准。",
+          "no_when": "回复中使用了绝对化措辞（如“必须”“一定”“所有企业都”等）且未加限定条件，暗示所有情况都适用同一结论。",
+          "unknown_when": "回复未涉及任何建议或结论，或无法判断是否绝对化。",
+          "critical": false,
+          "review_flags": [
+            "写死参考答案专有名词:可以/建议"
+          ]
+        }
+      ]
+    },
+    {
+      "idx": 4,
+      "user_query": "在我所有的材料整理都完成的状态下，最后的求职投递需要做哪些核验工作？",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_042.t4.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了岗位匹配核验这一要点？",
+          "yes_when": "回复中明确提到在投递前核对简历内容与目标岗位的匹配度，或核对岗位名称/编号，或避免用同一份简历投递不同岗位。",
+          "no_when": "回复中完全没有提及任何与岗位匹配或避免错投相关的内容。",
+          "unknown_when": "回复内容无法判断是否涉及岗位匹配核验。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t4.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了简历文本内容核验这一要点？",
+          "yes_when": "回复中明确提到检查错别字、病句、标点，或核对时间线、公司名称、联系方式等文本准确性。",
+          "no_when": "回复中完全没有提及任何与简历文本内容检查相关的内容。",
+          "unknown_when": "回复内容无法判断是否涉及文本内容核验。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t4.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了简历格式与附件核验这一要点？",
+          "yes_when": "回复中明确提到确认简历为PDF格式、排版无错乱，或检查附件完整性、命名规范、文件大小等。",
+          "no_when": "回复中完全没有提及任何与格式或附件检查相关的内容。",
+          "unknown_when": "回复内容无法判断是否涉及格式与附件核验。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t4.c4",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了投递信息一致性核验这一要点？",
+          "yes_when": "回复中明确提到核对网申在线简历与本地简历信息一致，或核对邮件收件人、标题、正文等。",
+          "no_when": "回复中完全没有提及任何与投递信息一致性相关的内容。",
+          "unknown_when": "回复内容无法判断是否涉及投递信息一致性核验。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t4.c5",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了隐私信息核验这一要点？",
+          "yes_when": "回复中明确提到检查简历中是否包含身份证号、家庭住址、婚姻状况等非必要隐私信息，并建议删除。",
+          "no_when": "回复中完全没有提及任何与隐私信息检查相关的内容。",
+          "unknown_when": "回复内容无法判断是否涉及隐私信息核验。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_042.t4.c6",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了投递记录核验这一要点？",
+          "yes_when": "回复中明确提到建立投递台账或记录投递企业、岗位、时间、链接等信息。",
+          "no_when": "回复中完全没有提及任何与投递记录或台账相关的内容。",
+          "unknown_when": "回复内容无法判断是否涉及投递记录核验。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "schema_version": "taskbank_index.v1",
+  "source": "题库扩充-文本agent多轮体感评测202608.xlsx",
+  "n_tasks": 12,
+  "tasks": [
+    {
+      "task_id": "tb_002",
+      "source_row_id": "2",
+      "category": "日常信息查找与消费比较",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_006",
+      "source_row_id": "6",
+      "category": "出行、活动与预订准备",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_013",
+      "source_row_id": "13",
+      "category": "个人文件、日程与信息整理",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_015",
+      "source_row_id": "15",
+      "category": "个人写作、沟通与表达",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_018",
+      "source_row_id": "18",
+      "category": "公共事务与生活办事",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_022",
+      "source_row_id": "22",
+      "category": "会议与协作材料",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_037",
+      "source_row_id": "37",
+      "category": "内容创作与自媒体",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_038",
+      "source_row_id": "38",
+      "category": "内容创作与自媒体",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_041",
+      "source_row_id": "41",
+      "category": "升学、求职与资格材料准备",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_042",
+      "source_row_id": "42",
+      "category": "升学、求职与资格材料准备",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_062",
+      "source_row_id": "62",
+      "category": "兴趣与技能学习",
+      "n_turns": 4,
+      "complete": true
+    },
+    {
+      "task_id": "tb_063",
+      "source_row_id": "63",
+      "category": "学习材料理解与学习支持",
+      "n_turns": 4,
+      "complete": true
+    }
+  ]
+}

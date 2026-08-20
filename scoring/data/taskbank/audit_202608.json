@@ -1,0 +1,142 @@
+{
+  "source": "题库扩充-文本agent多轮体感评测202608.xlsx",
+  "scale": {
+    "ids_in_sheet": 72,
+    "tasks_with_content": 34,
+    "empty_shell_tasks": 38,
+    "valid_turns": 110,
+    "turn_completeness": {
+      "1": 1,
+      "2": 2,
+      "3": 19,
+      "4": 12
+    }
+  },
+  "agent_signals": {
+    "per_signal": {
+      "实时检索": 9,
+      "产出交付物": 9,
+      "多步执行": 8,
+      "外部副作用": 4
+    },
+    "any_signal": 26,
+    "no_signal": 84,
+    "no_signal_rate": 0.7636
+  },
+  "reference_answers": {
+    "prose": 103,
+    "structured": 3,
+    "empty": 4,
+    "shorter_than_40": 20,
+    "meta_instruction_not_answer": 7,
+    "meta_examples": [
+      {
+        "task_id": "tb_001",
+        "turn": 1,
+        "text": "理想回复 / 问题信息少，功能/适应人群/喜好机型的追问"
+      },
+      {
+        "task_id": "tb_016",
+        "turn": 3,
+        "text": "理想回复 / 维持上面信息的基础上增加急性胃炎 和请假一月的信息，注意从2026年7月2日开始，合理即可"
+      },
+      {
+        "task_id": "tb_019",
+        "turn": 1,
+        "text": "理想回复 / 信息不足，需要追问：各自所追求的利益、数据矛盾点有什么。"
+      },
+      {
+        "task_id": "tb_024",
+        "turn": 2,
+        "text": "理想回复 / 符合瘦子需求，强度不高的具体健身计划 / 门槛要求低，场景限制小，占用时间不多"
+      },
+      {
+        "task_id": "tb_024",
+        "turn": 3,
+        "text": "理想回复 / 不要单纯的进行训练，同时还要搭配饮食，保持高热量摄入"
+      },
+      {
+        "task_id": "tb_045",
+        "turn": 1,
+        "text": "理性回复 / 问题信息少，订单情况 / 投诉渠道/ 效率速度"
+      }
+    ],
+    "length_p50": 152,
+    "length_p90": 1022,
+    "length_max": 2209
+  },
+  "multiturn_dependency": {
+    "follow_up_turns": 76,
+    "with_anaphora": 34,
+    "rate": 0.4474
+  },
+  "unverifiable_turns": {
+    "presupposes_missing_context": 8,
+    "rate": 0.0727,
+    "examples": [
+      {
+        "task_id": "tb_012",
+        "turn": 3,
+        "query": "专利号 1012052 的说明书描述并要求保护一种多晶介电陶瓷材料本体，其具有锆酸铅‑钛酸铅‑锡酸铅组合物，落在本说明书附图的三元图 1d "
+      },
+      {
+        "task_id": "tb_014",
+        "turn": 1,
+        "query": "记得好久之前，朋友给我发过一张他的黑照，我翻了几遍聊天记录，没有找到，怎么办？"
+      },
+      {
+        "task_id": "tb_026",
+        "turn": 3,
+        "query": "学生没有真正分清环境侧面烘托和反复修辞二者各自的表达作用，以这个薄弱点为核心，重新设计一份 40 分钟的教案。"
+      },
+      {
+        "task_id": "tb_041",
+        "turn": 3,
+        "query": "材料里的个人陈述，怎么写才能突出自己？我本科成绩排名前15%，参加过两个科研项目（一个国家级大创，一个老师的课题），还有一篇论文在投。但不知"
+      },
+      {
+        "task_id": "tb_043",
+        "turn": 1,
+        "query": "我想做个暑期实践，看中了\"武汉江夏那边桥底下空地怎么用\"这个题。但我是大一的，没经验，总共就三周时间、经费很少。先不写方案，这种题目，哪些事"
+      },
+      {
+        "task_id": "tb_045",
+        "turn": 1,
+        "query": "我这次在抖音上买的商品非常不满意，想要投诉，应该怎么处理？"
+      },
+      {
+        "task_id": "tb_051",
+        "turn": 1,
+        "query": "帮我盯着这个快递，到货跟我说一声，别的别乱发消息。"
+      },
+      {
+        "task_id": "tb_062",
+        "turn": 4,
+        "query": "我每天只有 30 分钟练习，区分 “学会理论方法” 和 “做出合格成品” 的话，按这个教程怎么安排分阶段练习目标？"
+      }
+    ]
+  },
+  "grounding": {
+    "with_materials": 74,
+    "without_materials": 36,
+    "rate_without": 0.3273
+  },
+  "uniqueness_labels": {
+    "None": 45,
+    "False": 65
+  },
+  "categories": {
+    "with_content": 20,
+    "tasks_per_category": {
+      "2": 14,
+      "1": 6
+    },
+    "buckets": {
+      "生活与消费": 8,
+      "其他": 4,
+      "写作与表达": 15,
+      "办公与协作": 2,
+      "学习与教研": 5
+    }
+  }
+}

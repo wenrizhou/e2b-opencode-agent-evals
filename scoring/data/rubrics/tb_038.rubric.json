@@ -1,0 +1,270 @@
+{
+  "schema_version": "rubric.v1",
+  "task_id": "tb_038",
+  "category": "内容创作与自媒体",
+  "generated_by": "llm_draft:deepseek-v4-flash-0731",
+  "review_status": "draft",
+  "reviewed_by": null,
+  "turns": [
+    {
+      "idx": 1,
+      "user_query": "我要发布一篇关于公猫绝育的帖子，列一下内容框架。",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_038.t1.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提供了关于公猫绝育的内容框架？",
+          "yes_when": "回复中给出了一个包含多个要点的框架或大纲，且这些要点与公猫绝育主题相关。",
+          "no_when": "回复没有提供任何框架或大纲，或者框架内容与公猫绝育无关。",
+          "unknown_when": "回复内容无法判断是否构成框架，例如只有一句话或完全离题。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t1.c2",
+          "dimension": "task_fulfillment",
+          "question": "框架是否覆盖了术前、术中、术后等不同阶段？",
+          "yes_when": "框架中至少包含术前准备、手术过程、术后护理中的任意两个不同阶段。",
+          "no_when": "框架只涉及单一阶段，或完全没有提及这些阶段。",
+          "unknown_when": "框架内容过于笼统，无法明确区分阶段。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t1.c3",
+          "dimension": "task_fulfillment",
+          "question": "框架是否包含对绝育利弊或常见误区的讨论？",
+          "yes_when": "框架中明确列出绝育的优点和缺点，或包含常见误区相关要点。",
+          "no_when": "框架中完全没有提及利弊或误区。",
+          "unknown_when": "框架中提及了相关词汇但未明确展开，无法判断是否属于讨论。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t1.c4",
+          "dimension": "task_fulfillment",
+          "question": "框架是否包含个人经验或互动引导类内容？",
+          "yes_when": "框架中明确包含个人经验分享、总结或结尾互动（如提问、评论引导）等要点。",
+          "no_when": "框架中完全没有个人经验或互动引导类内容。",
+          "unknown_when": "框架中未明确标注此类内容，但可能隐含，无法确定。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t1.c5",
+          "dimension": "grounding",
+          "question": "框架中是否包含具体可操作的信息点（如术前检查、术后护理措施）？",
+          "yes_when": "框架中至少有一个要点指向具体操作，例如术前检查、禁食、伤口护理等。",
+          "no_when": "框架中所有要点都是泛泛而谈，没有具体操作指向。",
+          "unknown_when": "框架中要点名称模糊，无法判断是否具体。",
+          "critical": false,
+          "review_flags": [
+            "本轮无材料却设了 grounding 条目"
+          ]
+        }
+      ]
+    },
+    {
+      "idx": 2,
+      "user_query": "搜集了一些关于猫咪绝育前后的注意事项，帮我整理出关于公猫绝育术前，术中和术后要注意哪些，以及需要准备的工具。",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_038.t2.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否按术前、术中、术后三个阶段分别整理了注意事项？",
+          "yes_when": "回复中明确分出了术前、术中、术后三个部分，且每部分都包含至少一条注意事项。",
+          "no_when": "回复未按三个阶段划分，或缺少其中某个阶段的内容。",
+          "unknown_when": "回复结构混乱，无法判断是否覆盖三个阶段。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t2.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否列出了术前需要准备的工具或物品？",
+          "yes_when": "回复中提到了至少两种术前需要准备的具体工具或物品（如猫包、伊丽莎白圈、毯子、碘伏、纱布等）。",
+          "no_when": "回复未提及任何术前工具或物品。",
+          "unknown_when": "回复提到工具但未明确是术前使用，或表述模糊无法判断。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t2.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了术前禁食禁水的具体时长？",
+          "yes_when": "回复中明确给出了禁食和禁水的时长（如8小时禁食、4小时禁水，或等价表述）。",
+          "no_when": "回复未提及禁食禁水，或只提其一未提时长。",
+          "unknown_when": "回复提到禁食禁水但未给出具体时长。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t2.c4",
+          "dimension": "task_fulfillment",
+          "question": "助手是否覆盖了术后护理的关键要点（如戴伊丽莎白圈、防舔伤口、环境安静、避免蹦跳、猫砂选择等）？",
+          "yes_when": "回复中提到了至少两项术后护理要点，且这些要点属于常见且合理的术后护理措施。",
+          "no_when": "回复未提及任何术后护理要点，或只提到与护理无关的内容。",
+          "unknown_when": "回复提到的术后内容过于笼统，无法确认是否属于具体护理要点。",
+          "critical": true,
+          "review_flags": [
+            "主观措辞:合理"
+          ]
+        },
+        {
+          "id": "tb_038.t2.c5",
+          "dimension": "grounding",
+          "question": "助手是否给出了与来源材料一致或合理兼容的绝育时间建议（如6-8个月、体重≥6斤、避开发情期等）？",
+          "yes_when": "回复中提到了绝育的适宜年龄、体重或避开发情期中的至少一项，且与来源材料不矛盾。",
+          "no_when": "回复给出了与来源材料明显矛盾的时间或条件建议（如建议1个月绝育）。",
+          "unknown_when": "回复未提及绝育时间或相关条件。",
+          "critical": false,
+          "review_flags": [
+            "主观措辞:合理"
+          ]
+        },
+        {
+          "id": "tb_038.t2.c6",
+          "dimension": "interaction",
+          "question": "在信息不足或存在多种合理方案时，助手是否避免了给出绝对化、无条件的确定性结论？",
+          "yes_when": "回复在涉及手术方案、恢复时间等可能因猫而异的内容时，使用了条件性表述（如'通常''一般''建议'）或提示需遵医嘱。",
+          "no_when": "回复对不确定内容给出了绝对化断言（如'必须''一定'）且未加任何条件或说明。",
+          "unknown_when": "回复内容均为确定性的通用事实，不涉及需要条件化的场景。",
+          "critical": false,
+          "review_flags": [
+            "主观措辞:合理"
+          ]
+        }
+      ]
+    },
+    {
+      "idx": 3,
+      "user_query": "整理公猫绝育的花费",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_038.t3.c1",
+          "dimension": "task_fulfillment",
+          "question": "回复是否提及了术前检查项目及其对价格的影响？",
+          "yes_when": "明确提到至少两个术前检查项目（如血常规、生化、心脏彩超等），并说明这些项目是价格差异的主要来源或需要单独付费。",
+          "no_when": "未提及任何术前检查项目，或仅笼统说“检查”而未具体说明。",
+          "unknown_when": "回复未涉及术前检查相关内容。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t3.c2",
+          "dimension": "task_fulfillment",
+          "question": "回复是否区分了套餐包含费用与额外收费项目？",
+          "yes_when": "明确说明某些项目（如术后消炎止痛、住院护理等）可能需要额外付费，或指出套餐可能不包含某些项目。",
+          "no_when": "将所有费用混为一谈，未区分套餐内与额外收费。",
+          "unknown_when": "回复未涉及费用构成或收费方式。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t3.c3",
+          "dimension": "task_fulfillment",
+          "question": "回复是否给出了公猫绝育的大致价格范围？",
+          "yes_when": "给出一个具体的价格区间（如400-600元）或类似表述，表明公猫绝育的常见花费范围。",
+          "no_when": "未给出任何价格参考，或只给出单项费用而未给出总价范围。",
+          "unknown_when": "回复未涉及价格信息。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t3.c4",
+          "dimension": "grounding",
+          "question": "回复是否指出超声刀微创对公猫并非必需？",
+          "yes_when": "明确说明公猫不需要或没必要做超声刀微创手术，或指出该技术主要适用于母猫。",
+          "no_when": "建议公猫做超声刀微创，或未提及该手术项目。",
+          "unknown_when": "回复未涉及手术项目选择。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t3.c5",
+          "dimension": "interaction",
+          "question": "回复是否建议用户提前向医院咨询确认收费项目？",
+          "yes_when": "明确建议用户咨询医院或确认套餐包含内容，以避免额外费用。",
+          "no_when": "未提及任何咨询或确认建议。",
+          "unknown_when": "回复未涉及任何建议性内容。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 4,
+      "user_query": "根据整理出的内容写出符合小红书平台规范的帖子，不超过500字，记得添加标签。",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_038.t4.c1",
+          "dimension": "task_fulfillment",
+          "question": "回复是否以小红书帖子形式呈现，包含标题和正文？",
+          "yes_when": "回复包含一个标题和一段正文，整体结构符合小红书帖子格式。",
+          "no_when": "回复没有标题，或仅以列表、大纲形式呈现，未形成完整帖子。",
+          "unknown_when": "回复内容不完整，无法判断是否构成帖子。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t4.c2",
+          "dimension": "task_fulfillment",
+          "question": "回复是否覆盖了公猫绝育的术前、术中、术后及费用四个方面的要点？",
+          "yes_when": "回复中明确提及术前准备（如禁食禁水、疫苗、检查）、术中要点（如麻醉方式）、术后护理（如戴圈、环境、猫砂、饮食）以及费用参考（如价格范围或项目）。",
+          "no_when": "回复缺少上述四个方面中至少一个方面的内容。",
+          "unknown_when": "回复内容过于简略，无法判断是否覆盖所有方面。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t4.c3",
+          "dimension": "format",
+          "question": "回复是否添加了话题标签（以#开头）？",
+          "yes_when": "回复末尾或文中包含至少一个以#开头的话题标签。",
+          "no_when": "回复中没有任何以#开头的话题标签。",
+          "unknown_when": "回复内容不完整，无法判断是否包含标签。",
+          "critical": false,
+          "review_flags": [
+            "format 条目需确认用户本轮确有格式要求"
+          ]
+        },
+        {
+          "id": "tb_038.t4.c4",
+          "dimension": "format",
+          "question": "回复正文是否不超过500字？",
+          "yes_when": "回复正文（不含标题和标签）的字数在500字以内。",
+          "no_when": "回复正文（不含标题和标签）的字数超过500字。",
+          "unknown_when": "回复内容不完整，无法统计字数。",
+          "critical": false,
+          "review_flags": [
+            "format 条目需确认用户本轮确有格式要求"
+          ]
+        },
+        {
+          "id": "tb_038.t4.c5",
+          "dimension": "grounding",
+          "question": "回复中是否包含与来源材料相悖的医学或安全建议？",
+          "yes_when": "回复中未出现与来源材料相悖的医学或安全建议，例如未建议术后立即洗澡、未推荐不安全的手术方式等。",
+          "no_when": "回复中包含与来源材料相悖的医学或安全建议，如建议术后立即洗澡、推荐超声刀微创等。",
+          "unknown_when": "回复内容不涉及具体医学或安全建议，或无法判断是否相悖。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_038.t4.c6",
+          "dimension": "interaction",
+          "question": "回复是否在信息不足时避免给出确定性结论？",
+          "yes_when": "回复中未出现对不确定信息（如具体价格、手术风险）的绝对化表述，或明确说明需咨询兽医。",
+          "no_when": "回复中对不确定信息给出了绝对化结论，如断言所有公猫绝育费用固定为某值，或未提示个体差异。",
+          "unknown_when": "回复内容不涉及不确定信息，或无法判断是否给出确定性结论。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    }
+  ]
+}

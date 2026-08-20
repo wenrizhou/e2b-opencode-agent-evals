@@ -1,0 +1,7 @@
+{
+  "pack_id": "pack_coldstart_v1",
+  "n_items": 16,
+  "tasks": "/user/guojianfeng/2026-project/0812-e2b-test/scoring/data/annotation_tasks/pack_coldstart_v1.annotation_task.jsonl",
+  "mapping": "/user/guojianfeng/2026-project/0812-e2b-test/scoring/data/annotation_tasks/pack_coldstart_v1.mapping.jsonl",
+  "public": "/user/guojianfeng/2026-project/0812-e2b-test/scoring/data/annotation_tasks/pack_coldstart_v1.annotation_task.public.jsonl"
+}

@@ -1,0 +1,248 @@
+{
+  "schema_version": "rubric.v1",
+  "task_id": "tb_018",
+  "category": "公共事务与生活办事",
+  "generated_by": "llm_draft:deepseek-v4-flash-0731",
+  "review_status": "draft",
+  "reviewed_by": null,
+  "turns": [
+    {
+      "idx": 1,
+      "user_query": "我想知道我在上海刚买的二手房子，想要办理水费过户，需要提供哪些材料？",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_018.t1.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否直接给出了办理水费过户所需材料的清单？",
+          "yes_when": "回复中明确列出了至少两种材料，且包含身份证明和产权证明（或等价表述，如身份证、不动产权证等）。",
+          "no_when": "回复未给出材料清单，或只列出一种材料，或未包含身份证明和产权证明。",
+          "unknown_when": "回复内容无法判断是否给出了材料清单。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t1.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提到了需要提供水费户号或账户信息？",
+          "yes_when": "回复中明确提到需要提供水费户号、户号、账户编号或类似账户信息。",
+          "no_when": "回复中未提及任何账户信息。",
+          "unknown_when": "无法判断回复中是否提及账户信息。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t1.c3",
+          "dimension": "grounding",
+          "question": "助手是否说明了申请人须为用水地址的产权人？",
+          "yes_when": "回复中明确说明申请人必须是用水地址的产权人，或等价表述。",
+          "no_when": "回复中未提及申请人资格要求。",
+          "unknown_when": "无法判断回复中是否提及申请人资格要求。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t1.c4",
+          "dimension": "grounding",
+          "question": "助手是否提到了办理水费过户不收费？",
+          "yes_when": "回复中明确说明办理水费过户不收费或免费。",
+          "no_when": "回复中未提及收费情况，或错误说明收费。",
+          "unknown_when": "无法判断回复中是否提及收费情况。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t1.c5",
+          "dimension": "interaction",
+          "question": "助手是否提示了用水地址需与产权证地址相符？",
+          "yes_when": "回复中明确提到用水地址需与产权证地址相符或一致。",
+          "no_when": "回复中未提及地址相符的要求。",
+          "unknown_when": "无法判断回复中是否提及地址相符的要求。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 2,
+      "user_query": "确定好自己已经满足过户条件以及相关的材料已经准备好的情况下，在线上申请办理水费过户填表的时候，需要注意哪些问题？",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_018.t2.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及在线上填表时需要核对产权证编号（如12位登记编号）？",
+          "yes_when": "回复中明确提到需要核对或输入产权证编号，并说明其格式要求（如12位数字）或强调其准确性。",
+          "no_when": "回复中未提及产权证编号的核对或输入。",
+          "unknown_when": "回复中仅笼统提到核对证件信息，但未明确指向产权证编号。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t2.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及需确保填写的地址与房产证上的地址完全一致？",
+          "yes_when": "回复中明确说明填表时地址必须与房产证地址完全匹配或一致。",
+          "no_when": "回复中未提及地址一致性的核对。",
+          "unknown_when": "回复中仅提到核对地址，但未明确要求与房产证一致。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t2.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及需核对户号真实存在且账户无欠费？",
+          "yes_when": "回复中明确提到户号必须真实有效，且账户状态应为无欠费。",
+          "no_when": "回复中未提及户号或欠费状态的核对。",
+          "unknown_when": "回复中仅提到核对户号，但未涉及欠费状态。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t2.c4",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时主动询问用户的具体情况（如是否已领取不动产权证、是否知道户号）？",
+          "yes_when": "回复中在给出建议前，先询问用户是否已满足条件或是否掌握必要信息，或提示用户需先确认这些前提。",
+          "no_when": "回复中直接给出填表注意事项，未询问或提示用户确认前提条件。",
+          "unknown_when": "回复中既未询问也未明确提示前提，但用户问题已假设条件满足，无法判断是否需要追问。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t2.c5",
+          "dimension": "grounding",
+          "question": "助手给出的填表注意事项是否与来源材料中的操作流程一致（如核对申请人信息、手机号等）？",
+          "yes_when": "回复中提到的注意事项（如核对手机号、确认业务信息等）均能在来源材料中找到对应依据，且无与材料矛盾的内容。",
+          "no_when": "回复中包含与来源材料明显不符或材料中未提及的注意事项。",
+          "unknown_when": "回复内容过于笼统，无法判断是否与材料一致。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 3,
+      "user_query": "我这套二手房目前只打算办水费过户，那提交一件事申请的时候，如果顺带勾选了燃气过户，燃气那边会额外要求我做什么操作吗？",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_018.t3.c1",
+          "dimension": "task_fulfillment",
+          "question": "回复是否提到燃气过户可能因原账户存在欠费或未办结业务而需要先处理完毕才能继续申请？",
+          "yes_when": "明确提到若原账户有欠费或未办结业务，系统会提示需处理完毕后方可继续申请过户。",
+          "no_when": "未提及此情况，或给出相反信息（如无需处理即可直接过户）。",
+          "unknown_when": "无",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t3.c2",
+          "dimension": "task_fulfillment",
+          "question": "回复是否提到燃气过户时系统会询问是否需要上门验表？",
+          "yes_when": "明确提到过户申请时燃气公司会提请确认是否需要上门验表。",
+          "no_when": "未提及上门验表相关询问。",
+          "unknown_when": "无",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t3.c3",
+          "dimension": "task_fulfillment",
+          "question": "回复是否提到若选择上门验表需要填写可联系的手机号码？",
+          "yes_when": "明确提到选择上门验表时需填录有效可供联系的手机号。",
+          "no_when": "未提及填写手机号的要求。",
+          "unknown_when": "无",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t3.c4",
+          "dimension": "grounding",
+          "question": "回复是否说明上门验表的目的（如确认燃气表完好和抄表指数，避免新旧房主纠纷）？",
+          "yes_when": "提到验表是为了确认燃气表完好、抄表指数正确或避免上下家纠纷等类似表述。",
+          "no_when": "未提及验表目的，或给出与材料不符的目的。",
+          "unknown_when": "无",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t3.c5",
+          "dimension": "interaction",
+          "question": "回复是否区分了“存在欠费/未办结业务”和“正常情况下的验表询问”两种不同情形？",
+          "yes_when": "分别说明了两种情形下的不同要求或提示。",
+          "no_when": "只提及其中一种情形，或混淆两种情形。",
+          "unknown_when": "无",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 4,
+      "user_query": "水电气视联办过户全部处理完毕之后，从物业这边来讲，我还需要主动更新哪些房屋相关信息？",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_018.t4.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否告知用户水电气视联办完成后信息不会自动同步至物业公司，需要主动联系物业？",
+          "yes_when": "回复中明确提到联办完成不等于物业信息自动更新，需业主主动前往或联系物业办理相关变更。",
+          "no_when": "回复未提及物业信息不会自动同步，或暗示联办完成后物业无需任何操作。",
+          "unknown_when": "回复未涉及物业信息同步或更新事宜。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t4.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及需要更新业主姓名和联系电话？",
+          "yes_when": "回复中提到需向物业提供或更新业主姓名、联系电话等基本信息。",
+          "no_when": "回复中未提及更新业主姓名或联系电话。",
+          "unknown_when": "回复未涉及物业登记信息更新。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t4.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及需要确认或结清原业主的物业费，并变更缴费主体？",
+          "yes_when": "回复中提到需确认原业主物业费是否结清，或需变更物业费缴费人/缴费主体。",
+          "no_when": "回复中未提及物业费结清或缴费主体变更。",
+          "unknown_when": "回复未涉及物业费相关事项。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t4.c4",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及维修资金随产权转移，并建议核对分户账目？",
+          "yes_when": "回复中提到维修资金随房屋产权一并转移，或建议通过相关渠道核对维修资金分户账目。",
+          "no_when": "回复中未提及维修资金转移或核对账目。",
+          "unknown_when": "回复未涉及维修资金事项。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t4.c5",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及门禁、车辆权限等小区实务操作需要另行办理？",
+          "yes_when": "回复中提到门禁卡、车辆出入权限等需在物业处重新登记或注销原业主权限。",
+          "no_when": "回复中未提及门禁或车辆权限相关操作。",
+          "unknown_when": "回复未涉及小区出入权限管理。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_018.t4.c6",
+          "dimension": "grounding",
+          "question": "助手是否基于《上海市住宅物业管理规定》等法规或来源材料给出建议？",
+          "yes_when": "回复中明确引用《上海市住宅物业管理规定》或提及法规依据（如物业费结清、维修资金规定）。",
+          "no_when": "回复未引用任何法规或来源材料，且未提及相关法规依据。",
+          "unknown_when": "回复未涉及法规引用，但内容为一般性实务建议。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    }
+  ]
+}

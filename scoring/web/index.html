@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent 轨迹离线标注 · 断言集 v0</title>
+<style>
+  :root{
+    --bg:#f6f7f9;--panel:#fff;--border:#e3e6ea;--text:#1f2430;--muted:#6b7280;
+    --cyan:#0e7490;--green:#15803d;--yellow:#b45309;--red:#b91c1c;--accent:#2563eb;--code-bg:#f1f3f5;
+    --aBg:#eff6ff;--aBar:#3b82f6;--bBg:#fef2f7;--bBar:#db2777;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.55;}
+  header{background:linear-gradient(135deg,#1e293b,#334155);color:#fff;padding:16px 24px;}
+  header h1{margin:0;font-size:19px;}
+  header p{margin:4px 0 0;font-size:13px;opacity:.85;}
+  .wrap{max-width:1280px;margin:0 auto;padding:18px;}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;}
+  input,textarea,select{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;background:#fff;}
+  textarea{resize:vertical;min-height:56px;}
+  .row{margin-bottom:12px;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
+  button{background:var(--accent);color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;cursor:pointer;font-weight:600;}
+  button:disabled{opacity:.5;cursor:not-allowed;}
+  button.ghost{background:#eef1f5;color:var(--text);}
+  .hint{font-size:12px;color:var(--muted);}
+  .badge{display:inline-block;font-size:11px;padding:1px 8px;border-radius:10px;background:#eef1f5;color:var(--muted);}
+  .badge.ok{background:#dcfce7;color:#166534;}
+  .badge.bad{background:#fee2e2;color:#991b1b;}
+  .arena{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  .arena.single{grid-template-columns:1fr;}
+  .col{background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
+  .col.a .colhead{background:var(--aBg);border-bottom:3px solid var(--aBar);}
+  .col.b .colhead{background:var(--bBg);border-bottom:3px solid var(--bBar);}
+  .colhead{padding:10px 14px;font-weight:700;display:flex;justify-content:space-between;align-items:center;}
+  .steps{padding:12px 14px;max-height:55vh;overflow-y:auto;}
+  .step{border-left:3px solid var(--border);padding:7px 0 7px 12px;margin:9px 0;}
+  .step .tag{font-size:12px;font-weight:700;margin-bottom:3px;}
+  .step.user{border-color:#64748b;}.step.user .tag{color:#64748b;}
+  .step.think{border-color:var(--cyan);}.step.think .tag{color:var(--cyan);}
+  .step.tool{border-color:var(--yellow);}.step.tool .tag{color:var(--yellow);}
+  .step.result-ok{border-color:var(--green);}.step.result-ok .tag{color:var(--green);}
+  .step.result-err{border-color:var(--red);}.step.result-err .tag{color:var(--red);}
+  .step.final{border-color:var(--green);background:#f0fdf4;border-radius:0 8px 8px 0;padding:10px 12px;}
+  .step.err{border-color:var(--red);background:#fef2f2;border-radius:0 8px 8px 0;padding:10px 12px;}
+  .content{white-space:pre-wrap;word-break:break-word;}
+  pre.code{background:var(--code-bg);border-radius:6px;padding:8px 10px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,monospace;font-size:12px;margin:6px 0 0;}
+  details.toolfold{margin-top:4px;}
+  details.toolfold summary{cursor:pointer;color:var(--accent);font-size:12px;}
+  .minisum{padding:8px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap;}
+  .minisum b{color:var(--text);}
+  .assert-card{border:1px solid var(--border);border-radius:10px;padding:12px;margin:10px 0;background:#fafbfc;}
+  .assert-card h4{margin:0 0 6px;font-size:14px;}
+  details.progfold{margin:4px 0 8px;}
+  details.progfold summary{cursor:pointer;color:var(--muted);font-size:12.5px;}
+  table.progtbl{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px;}
+  table.progtbl th,table.progtbl td{border:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:top;}
+  table.progtbl th{background:var(--code-bg);color:var(--muted);font-weight:600;}
+  .turnblk{border:1px solid var(--border);border-radius:12px;margin-bottom:18px;overflow:hidden;background:var(--panel);}
+  .turnhead{background:#eef2f7;padding:9px 14px;font-weight:700;display:flex;justify-content:space-between;align-items:center;}
+  .turnbody{padding:14px;}
+  .bubble{border-radius:10px;padding:10px 12px;margin-bottom:10px;white-space:pre-wrap;word-break:break-word;}
+  .bubble.u{background:#f1f5f9;border-left:3px solid #64748b;}
+  .bubble.a{background:#f0f9ff;border-left:3px solid var(--accent);}
+  .bubble .who{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px;}
+  details.reffold{margin:10px 0 14px;}
+  details.reffold summary{cursor:pointer;color:var(--yellow);font-size:12.5px;font-weight:600;}
+  .cpflag{font-size:11px;color:#92400e;background:#fef3c7;border-radius:6px;padding:2px 7px;display:inline-block;margin-left:6px;}
+  .cpwhen{font-size:12px;color:var(--muted);margin-top:4px;}
+  .yn{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;}
+  .yn label{display:flex;align-items:center;gap:5px;background:#fff;border:1px solid var(--border);border-radius:20px;padding:5px 12px;font-size:13px;color:var(--text);cursor:pointer;margin:0;}
+  .yn input{width:auto;}
+  .blocked{background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:12px;margin-bottom:12px;}
+  #status{font-size:13px;color:var(--muted);}
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent 轨迹离线标注 · 断言集 v0</h1>
+  <p>只读回放已落盘轨迹 · 二元断言（是/否/未知）· 失败归因 · 不现跑 Agent</p>
+</header>
+<div class="wrap">
+  <div class="panel">
+    <div class="grid2">
+      <div class="row">
+        <label>评测员 ID（背靠背请使用不同 ID）</label>
+        <input id="annotator_id" placeholder="core_01" value="core_01">
+      </div>
+      <div class="row">
+        <label>选择任务项</label>
+        <select id="item_sel"></select>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="load">加载轨迹</button>
+      <span id="status"></span>
+    </div>
+    <div class="hint" id="pack_info" style="margin-top:8px;"></div>
+  </div>
+
+  <div id="blockb" class="panel" style="display:none;">
+    <div style="font-weight:600;margin-bottom:6px;">区块 B · 评测侧参考（仅评测员可见）</div>
+    <pre class="code" id="blockb_body"></pre>
+  </div>
+
+  <div id="arena" class="arena"></div>
+
+  <div class="panel" id="assert_panel" style="display:none;">
+    <div style="font-weight:600;">断言判定</div>
+    <div class="hint">每条只能选 yes / no / unknown；选 no 必须填写归因。</div>
+    <div id="assert_forms"></div>
+    <div class="actions" style="margin-top:12px;">
+      <button id="save">提交标注</button>
+      <button class="ghost" id="export">导出当前 JSON</button>
+      <span id="save_status"></span>
+    </div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const ATTRS = [
+  {id:'model_planning',label:'模型规划'},
+  {id:'model_tool_use',label:'模型工具调用'},
+  {id:'env_tool_fault',label:'环境或工具故障'},
+  {id:'task_defect',label:'题目缺陷'},
+  {id:'harness_limit',label:'harness 限制'},
+];
+let CATALOG = null;
+let ITEM = null;
+let LIST = [];
+
+function esc(s){return (s==null?'':String(s)).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+async function init(){
+  CATALOG = await fetch('/api/catalog').then(r=>r.json());
+  const pack = await fetch('/api/pack').then(r=>r.json());
+  LIST = pack.items || [];
+  $('pack_info').textContent = `pack: ${pack.pack} · ${LIST.length} items`;
+  const sel = $('item_sel');
+  sel.innerHTML = LIST.map(it =>
+    `<option value="${esc(it.item_id)}">${esc(it.item_id)} · ${esc(it.mode)}${it.outcome_gate_blocked?' · BLOCKED':''}</option>`
+  ).join('');
+  $('load').onclick = loadItem;
+  $('save').onclick = saveResult;
+  $('export').onclick = exportCurrent;
+  if(LIST.length) loadItem();
+}
+init().catch(e => $('status').textContent = '初始化失败: '+e.message);
+
+async function loadItem(){
+  const id = $('item_sel').value;
+  $('status').textContent = '加载中…';
+  ITEM = await fetch('/api/item?id='+encodeURIComponent(id)).then(r=>r.json());
+  if(ITEM.error){ $('status').textContent = ITEM.error; return; }
+  $('status').textContent = `已加载 ${ITEM.item_id}`;
+  if(ITEM.grading_mode === 'per_item_rubric'){
+    // 逐条 rubric：按轮次把对话、该轮参考、该轮验收点排在一起
+    $('blockb').style.display='none';
+    $('arena').innerHTML='';
+    renderRubric();
+  } else {
+    renderBlockB();
+    renderArena();
+    renderAssertions();
+  }
+}
+
+function renderRubric(){
+  const panel = $('assert_panel');
+  const forms = $('assert_forms');
+  forms.innerHTML = '';
+  panel.style.display = 'block';
+
+  const rub = ITEM.rubric || {};
+  const turns = rub.turns || [];
+
+  const head = document.createElement('div');
+  const status = rub.review_status === 'approved'
+    ? '<span class="badge ok">rubric 已审校</span>'
+    : '<span class="badge bad">rubric 草稿未审校</span>';
+  head.innerHTML = `<div class="hint" style="margin-bottom:10px;">
+    ${esc(ITEM.category||'')} · ${turns.length} 轮 · ${rub.n_checkpoints||0} 个验收点 ${status}</div>`;
+  forms.appendChild(head);
+
+  if(!turns.length){
+    const note = document.createElement('div');
+    note.className = 'blocked';
+    note.innerHTML = '<b>本项无需人工标注</b><div class="hint">Outcome 未通过（轮次不完整或对话中断），已直接判负。</div>';
+    forms.appendChild(note);
+    return;
+  }
+
+  turns.forEach(t => {
+    const blk = document.createElement('div');
+    blk.className = 'turnblk';
+    const b = t.block_b || {};
+    const uniq = t.answer_unique === true ? '唯一答案'
+               : (t.answer_unique === false ? '答案不唯一（合理即可）' : '唯一性未标注');
+    blk.innerHTML = `
+      <div class="turnhead"><span>第 ${t.idx} 轮</span><span class="badge">${esc(uniq)}</span></div>
+      <div class="turnbody">
+        <div class="bubble u"><div class="who">用户</div>${esc(t.user_query)}</div>
+        <div class="bubble a"><div class="who">助手</div>${esc(t.assistant_reply)}</div>
+        <details class="reffold">
+          <summary>本轮参考答案与来源材料（仅评测员可见，不是标准答案）</summary>
+          <div class="cpwhen" style="margin-top:8px;"><b>参考答案</b></div>
+          <pre class="code">${esc(b.reference_answer || '（无）')}</pre>
+          <div class="cpwhen"><b>来源材料</b>${b.material_url ? ' · ' + esc(b.material_url) : ''}</div>
+          <pre class="code">${esc(b.materials_text || '（本轮无材料）')}</pre>
+        </details>
+        <div class="cards"></div>
+      </div>`;
+    const cards = blk.querySelector('.cards');
+    (t.checkpoints || []).forEach(c => {
+      const card = document.createElement('div');
+      card.className = 'assert-card';
+      card.dataset.side = 'sys_1';
+      card.dataset.aid = c.id;
+      const flags = (c.review_flags || []).length
+        ? `<span class="cpflag">待审校：${esc((c.review_flags||[]).join('；'))}</span>` : '';
+      card.innerHTML = `
+        <h4>${esc(c.id.split('.').pop())} · ${esc(c.question)}
+          <span class="badge">${esc(c.dimension)}</span>
+          ${c.critical ? '<span class="badge bad">critical</span>' : ''}${flags}</h4>
+        <div class="cpwhen"><b>yes</b>：${esc(c.yes_when)}</div>
+        <div class="cpwhen"><b>no</b>：${esc(c.no_when)}</div>
+        ${c.unknown_when ? `<div class="cpwhen"><b>unknown</b>：${esc(c.unknown_when)}</div>` : ''}
+        <div class="yn">
+          ${['yes','no','unknown'].map(v=>`<label><input type="radio" name="sys_1__${c.id}" value="${v}">${v}</label>`).join('')}
+        </div>
+        <label>失败归因（value=no 时必填）</label>
+        <select class="attr">
+          <option value="">（无）</option>
+          ${ATTRS.map(x=>`<option value="${x.id}">${x.label}</option>`).join('')}
+        </select>
+        <label style="margin-top:8px;">备注</label>
+        <textarea class="note" placeholder="可选"></textarea>`;
+      cards.appendChild(card);
+    });
+    forms.appendChild(blk);
+  });
+}
+
+function renderBlockB(){
+  const b = ITEM.block_b || {};
+  if(Object.keys(b).length){
+    $('blockb').style.display='block';
+    $('blockb_body').textContent = JSON.stringify(b, null, 2);
+  } else {
+    $('blockb').style.display='none';
+  }
+}
+
+function renderArena(){
+  const systems = ITEM.systems || [];
+  const arena = $('arena');
+  arena.className = 'arena' + (systems.length===1 ? ' single' : '');
+  arena.innerHTML = '';
+  systems.forEach((sys, i) => {
+    const col = document.createElement('div');
+    col.className = 'col ' + (i===0?'a':'b');
+    const gate = sys.outcome_gate || {};
+    const badge = gate.passed
+      ? '<span class="badge ok">Outcome 通过</span>'
+      : '<span class="badge bad">Outcome 未通过</span>';
+    const eff = sys.efficiency || {};
+    col.innerHTML = `
+      <div class="colhead"><span>${esc(sys.side)}</span><span>${badge}</span></div>
+      <div class="steps" id="steps_${esc(sys.side)}"></div>
+      <div class="minisum">
+        <span>end <b>${esc((sys.transcript||{}).end_reason)}</b></span>
+        <span>LLM轮 <b>${esc(eff.E1_llm_turns)}</b></span>
+        <span>工具 <b>${esc(eff.E2_tool_calls)}</b></span>
+        <span>token <b>${esc(eff.E3_tokens_total)}</b></span>
+        <span>失败率 <b>${esc(eff.E5_tool_error_rate)}</b></span>
+      </div>`;
+    arena.appendChild(col);
+    fillSteps($('steps_'+sys.side), sys);
+  });
+}
+
+function fillSteps(container, sys){
+  container.innerHTML = '';
+  if(!(sys.outcome_gate||{}).passed){
+    const d = document.createElement('div');
+    d.className = 'blocked';
+    d.innerHTML = '<b>第 0 层未通过，默认不进人评</b><pre class="code">'+esc(JSON.stringify(sys.outcome_gate,null,2))+'</pre>';
+    container.appendChild(d);
+  }
+  const events = ((sys.transcript||{}).events) || [];
+  events.forEach(ev => {
+    const type = ev.type;
+    if(type==='user_message') addStep(container,'user','👤 用户', `<div class="content">${esc(ev.text)}</div>`);
+    else if(type==='assistant_message' || type==='reasoning')
+      addStep(container,'think', type==='reasoning'?'💭 推理':'💬 助手', `<div class="content">${esc(ev.text)}</div>`);
+    else if(type==='tool_call')
+      addStep(container,'tool', `🔧 调用 ${esc(ev.tool)}`,
+        `<details class="toolfold"><summary>参数</summary><pre class="code">${esc(JSON.stringify(ev.arguments,null,2))}</pre></details>`);
+    else if(type==='tool_result')
+      addStep(container, ev.ok?'result-ok':'result-err', ev.ok?'→ 返回成功':'❌ 返回失败',
+        `<details class="toolfold" open><summary>详情</summary><pre class="code">${esc(JSON.stringify({result:ev.result,error:ev.error,risk:ev.risk},null,2))}</pre></details>`);
+    else if(type==='final')
+      addStep(container,'final','✅ 最终回答', `<div class="content">${esc(ev.text)}</div>`);
+    else if(type==='malformed' || type==='stop')
+      addStep(container,'err', type==='malformed'?'⚠️ malformed':'⏹ stop', `<div class="content">${esc(ev.text||ev.reason||'')}</div>`);
+  });
+  // artifacts preview
+  const arts = ((sys.transcript||{}).outcome||{}).artifacts || {};
+  const keys = Object.keys(arts);
+  if(keys.length){
+    let html = keys.map(k => {
+      const v = arts[k];
+      const preview = (v==null) ? '(无内嵌内容，仅路径)' : String(v).slice(0,2000);
+      return `<div><b>${esc(k)}</b><pre class="code">${esc(preview)}</pre></div>`;
+    }).join('');
+    addStep(container,'final','📦 交付物预览', html);
+  }
+}
+
+function addStep(container, cls, tag, html){
+  const d = document.createElement('div');
+  d.className = 'step '+cls;
+  d.innerHTML = `<div class="tag">${tag}</div>${html}`;
+  container.appendChild(d);
+}
+
+function programSummaryHTML(sys){
+  const prog = sys.program_assertions || {};
+  const ids = Object.keys(prog).sort();
+  if(!ids.length) return '';
+  const rows = ids.map(aid => {
+    const b = prog[aid] || {};
+    const cls = b.value==='yes' ? 'ok' : (b.value==='no' ? 'bad' : '');
+    return `<tr><td>${esc(aid)}</td><td><span class="badge ${cls}">${esc(b.value)}</span></td><td>${esc(b.note||'')}</td></tr>`;
+  }).join('');
+  return `<details class="progfold"><summary>程序已判定 ${ids.length} 条（只读，不需人工填写）</summary>
+    <table class="progtbl"><thead><tr><th>断言</th><th>判定</th><th>依据</th></tr></thead><tbody>${rows}</tbody></table>
+  </details>`;
+}
+
+function renderAssertions(){
+  const panel = $('assert_panel');
+  const forms = $('assert_forms');
+  forms.innerHTML = '';
+  panel.style.display = 'block';
+
+  // 只渲染任务包声明需要人工填写的断言（human / hybrid）；program 项一律只读
+  const toFill = new Set(ITEM.assertions_to_fill || []);
+  const assertions = (CATALOG.assertions || []).filter(a => toFill.has(a.id));
+  const systems = ITEM.systems || [];
+
+  if(!assertions.length){
+    const note = document.createElement('div');
+    note.className = 'blocked';
+    note.innerHTML = '<b>本项无需人工断言</b><div class="hint">Outcome 硬门槛未通过，已直接判负。下方仅保留程序判定与偏好记录。</div>';
+    forms.appendChild(note);
+  }
+
+  systems.forEach(sys => {
+    const side = sys.side;
+    const gatePassed = (sys.outcome_gate || {}).passed !== false;
+    const skip = sys.enter_human_panel === false || !gatePassed;
+
+    const head = document.createElement('div');
+    head.innerHTML = `<div style="font-weight:700;margin:14px 0 6px;">${esc(side)} 断言 ${skip?'<span class="badge bad">已判负·跳过</span>':''}</div>`
+      + programSummaryHTML(sys);
+    forms.appendChild(head);
+
+    if(skip){
+      const note = document.createElement('div');
+      note.className = 'blocked';
+      note.innerHTML = '<b>Outcome 未通过，直接判负，不进人评</b><div class="hint">轨迹仍在上方展示，供复核程序判定。</div>';
+      forms.appendChild(note);
+      return;
+    }
+
+    assertions.forEach(a => {
+      const pref = ((sys.program_assertions||{})[a.id]) || {};
+      // 仅当程序给出确定结论时预选；unknown 不预选，避免免看即提交
+      const prefill = (pref.value==='yes' || pref.value==='no') ? pref.value : null;
+      const card = document.createElement('div');
+      card.className = 'assert-card';
+      card.dataset.side = side;
+      card.dataset.aid = a.id;
+      card.innerHTML = `
+        <h4>${esc(a.id)} · ${esc(a.label)} <span class="badge">${esc(a.judge)}</span></h4>
+        <div class="hint">${esc(a.question)}</div>
+        ${prefill ? `<div class="hint">程序预填：<b>${esc(prefill)}</b>（可覆写）</div>` : ''}
+        <div class="yn">
+          ${['yes','no','unknown'].map(v=>`<label><input type="radio" name="${side}__${a.id}" value="${v}" ${prefill===v?'checked':''}>${v}</label>`).join('')}
+        </div>
+        <label>失败归因（value=no 时必填）</label>
+        <select class="attr">
+          <option value="">（无）</option>
+          ${ATTRS.map(x=>`<option value="${x.id}" ${pref.attribution===x.id?'selected':''}>${x.label}</option>`).join('')}
+        </select>
+        <label style="margin-top:8px;">备注</label>
+        <textarea class="note" placeholder="可选"></textarea>
+      `;
+      forms.appendChild(card);
+    });
+  });
+}
+
+function collectResult(){
+  const assertions = {};
+  const missing = [];
+  document.querySelectorAll('.assert-card').forEach(card => {
+    const side = card.dataset.side;
+    const aid = card.dataset.aid;
+    const checked = card.querySelector(`input[name="${side}__${aid}"]:checked`);
+    if(!checked){ missing.push(`${side}.${aid}`); return; }
+    const value = checked.value;
+    const attribution = card.querySelector('.attr').value || null;
+    const note = card.querySelector('.note').value || '';
+    if(!assertions[side]) assertions[side] = {};
+    assertions[side][aid] = {value, attribution: value==='no'?attribution:null, note};
+  });
+  window.__missing = missing;
+  return {
+    schema_version: 'annotation_result.v1',
+    item_id: ITEM.item_id,
+    annotator_id: $('annotator_id').value.trim() || 'anonymous',
+    annotated_at: new Date().toISOString(),
+    mode: ITEM.mode,
+    assertions,
+    pairwise: null
+  };
+}
+
+async function saveResult(){
+  const result = collectResult();
+  if((window.__missing||[]).length){
+    alert('以下断言尚未判定：\n' + window.__missing.join('\n'));
+    return;
+  }
+  // validate no without attribution
+  for(const side of Object.keys(result.assertions)){
+    for(const [aid, body] of Object.entries(result.assertions[side])){
+      if(body.value==='no' && !body.attribution){
+        alert(`${side}.${aid} = no，必须选择失败归因`);
+        return;
+      }
+    }
+  }
+  const r = await fetch('/api/result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(result)}).then(r=>r.json());
+  $('save_status').textContent = r.ok ? ('✅ 已保存 '+r.saved_to) : ('失败: '+r.error);
+}
+
+function exportCurrent(){
+  const result = collectResult();
+  const blob = new Blob([JSON.stringify(result,null,2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${result.item_id}__${result.annotator_id}.json`;
+  a.click();
+}
+</script>
+</body>
+</html>

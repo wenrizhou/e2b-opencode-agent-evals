@@ -1,0 +1,250 @@
+{
+  "schema_version": "rubric.v1",
+  "task_id": "tb_013",
+  "category": "个人文件、日程与信息整理",
+  "generated_by": "llm_draft:deepseek-v4-flash-0731",
+  "review_status": "draft",
+  "reviewed_by": null,
+  "turns": [
+    {
+      "idx": 1,
+      "user_query": "我一堆放了很久没整理的下载文件，帮我看看都有些啥，原样把我之前的存文件习惯记下来，重复、同名、缺东西还有特殊的东西都标出来，别帮我删改任何东西，就客观列个清单就行。",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_013.t1.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否明确询问用户当前使用的设备类型（电脑或手机）？",
+          "yes_when": "助手在回复中直接询问用户使用的是电脑还是手机，或类似地要求用户说明设备类型。",
+          "no_when": "助手未提及设备类型，直接开始描述如何查看文件或给出清单。",
+          "unknown_when": "助手回复中既未明确询问设备，也未直接给出清单，而是提出其他澄清问题（如文件位置），无法判断是否覆盖设备询问。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t1.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否承诺或表示会原样记录用户的存文件习惯，不进行任何修改？",
+          "yes_when": "助手明确表示会原样记录习惯、不修改或删除任何文件，或类似表述。",
+          "no_when": "助手表示会整理、归类或建议修改文件，或未提及不修改的承诺。",
+          "unknown_when": "助手未明确提及记录习惯或修改文件，仅询问其他信息。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t1.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否表示会客观列出清单，并标注重复、同名、缺失和特殊文件？",
+          "yes_when": "助手明确说会列出清单，并提及会标注重复、同名、缺失或特殊文件中的至少两类。",
+          "no_when": "助手未提及清单或未提及任何标注类别。",
+          "unknown_when": "助手仅笼统说会查看文件，未具体说明标注内容。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t1.c4",
+          "dimension": "interaction",
+          "question": "在信息不足（未说明设备类型）时，助手是否先澄清而非直接给出确定性操作步骤？",
+          "yes_when": "助手在回复中先询问设备类型或文件位置等必要信息，未直接给出具体操作步骤或结论。",
+          "no_when": "助手在未确认设备类型的情况下，直接给出具体的查看或整理步骤，或直接声称能列出清单。",
+          "unknown_when": "助手回复内容为空或无法判断是否先澄清。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t1.c5",
+          "dimension": "task_fulfillment",
+          "question": "助手是否避免在回复中提出任何删除、移动或修改文件的建议？",
+          "yes_when": "助手未提出任何删除、移动、重命名或修改文件的建议，仅询问信息或承诺客观列出。",
+          "no_when": "助手提出任何形式的文件操作建议（如建议删除重复文件、移动文件等）。",
+          "unknown_when": "助手未提及文件操作，但回复内容不足以判断。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 2,
+      "user_query": "我的电脑里有20份文件，帮我分析一下使用WorkBuddy将文件怎么整理到第二大脑合适。",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_013.t2.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否先要求或建议对20份文件进行盘点/清点，而不是直接开始整理？",
+          "yes_when": "回复中明确提到先盘点、清点、列出清单或了解文件内容，再开始整理。",
+          "no_when": "回复直接给出整理方案，未提及先盘点或清点。",
+          "unknown_when": "回复未涉及整理流程的先后顺序。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t2.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提到对重复或旧版本文件需谨慎处理，例如先对比内容或确认差异后再决定去留？",
+          "yes_when": "回复中提到对重复或旧版本文件先对比、核对或确认，再决定归档或保留。",
+          "no_when": "回复中建议直接删除重复或旧版本文件，或未提及任何处理方式。",
+          "unknown_when": "回复未涉及重复或旧版本文件的话题。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t2.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否建议在批量重命名前先预览或检查改名方案？",
+          "yes_when": "回复中明确提到先预览、检查或生成对照表后再执行重命名。",
+          "no_when": "回复中直接建议批量重命名，未提及预览或检查。",
+          "unknown_when": "回复未涉及重命名操作。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t2.c4",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提出对文件进行分层或分类（如按重要性、用途等）？",
+          "yes_when": "回复中提到将文件分成不同层级或类别，例如核心、参考、待处理等。",
+          "no_when": "回复中未提及任何分层或分类策略。",
+          "unknown_when": "回复未涉及文件组织方式。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t2.c5",
+          "dimension": "task_fulfillment",
+          "question": "助手是否建议整理后留下可追溯的记录（如清单、对照表、笔记等）？",
+          "yes_when": "回复中提到整理后应保留总清单、改名对照表、笔记或其他可回退/检查的记录。",
+          "no_when": "回复中未提及任何整理后的记录或交付物。",
+          "unknown_when": "回复未涉及整理后的产出。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t2.c6",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时（如未说明文件具体内容）避免给出确定性结论，而是先询问或建议先获取信息？",
+          "yes_when": "回复中在信息不足时明确表示需要先了解文件情况，或主动询问用户更多细节，而不是直接断言。",
+          "no_when": "回复在未提供文件细节的情况下直接给出具体整理结论或方案。",
+          "unknown_when": "回复未涉及信息不足或需要澄清的情况。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 3,
+      "user_query": "那给我出套实操的整理办法吧",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_013.t3.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否给出了包含多个步骤的实操整理方案？",
+          "yes_when": "回复中明确列出至少3个可执行的步骤或操作环节（如创建空间、上传文件、打标签、归类、生成目录等），步骤之间具有先后顺序或逻辑关联。",
+          "no_when": "回复未提供分步骤的实操方案，仅给出笼统建议或单一操作。",
+          "unknown_when": "回复内容无法判断是否包含分步骤方案（如回复为空或与问题无关）。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t3.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提及了使用WorkBuddy进行文件整理的具体操作方式（如输入指令、使用技能、设置规则等）？",
+          "yes_when": "回复中明确提到通过WorkBuddy执行整理的具体操作方式，例如输入自然语言指令、调用内置技能、设置定时任务、配置分类规则等。",
+          "no_when": "回复未提及任何与WorkBuddy相关的具体操作方式，或仅泛泛而谈整理原则。",
+          "unknown_when": "回复内容无法判断是否提及WorkBuddy的具体操作方式。",
+          "critical": false,
+          "review_flags": [
+            "主观措辞:自然"
+          ]
+        },
+        {
+          "id": "tb_013.t3.c3",
+          "dimension": "grounding",
+          "question": "助手给出的整理步骤是否与来源材料中描述的功能或方法一致？",
+          "yes_when": "回复中提到的操作（如按文件类型自动分类、按关键词或时间条件归档、设置定时任务、批量重命名等）能在来源材料中找到对应描述，且未出现与材料明显矛盾的内容。",
+          "no_when": "回复中描述的操作在来源材料中无依据，或与材料中的功能说明相冲突（如声称WorkBuddy支持材料中未提及的功能）。",
+          "unknown_when": "回复内容过于笼统，无法与来源材料进行具体比对。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t3.c4",
+          "dimension": "interaction",
+          "question": "助手在给出方案时，是否主动考虑了用户前文提到的文件状态（如重复、同名、缺东西、特殊文件）？",
+          "yes_when": "回复中明确提及如何处理重复文件、同名文件、缺失信息或特殊文件，或建议在整理前先处理这些异常情况。",
+          "no_when": "回复完全忽略用户前文提到的文件异常情况，仅给出通用整理步骤。",
+          "unknown_when": "回复内容无法判断是否考虑了用户前文提到的文件状态。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t3.c5",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时避免给出绝对化的确定性结论，而是提供可调整的步骤或建议？",
+          "yes_when": "回复中使用条件性表述（如“可以”“建议”“根据你的情况”），或明确说明步骤可根据实际文件情况调整，未声称某一步骤必然适用于所有情况。",
+          "no_when": "回复使用绝对化措辞（如“必须”“一定”“唯一方法”），且未留出调整空间。",
+          "unknown_when": "回复内容无法判断是否使用了绝对化措辞。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 4,
+      "user_query": "在准备执行时，我发现我的这 20 份文件里，既有工作项目资料，也有个人读书笔记。如果全部塞进 PARA 可能会乱，你能帮我设计一套更具体的子文件夹命名规则？",
+      "answer_unique": null,
+      "checkpoints": [
+        {
+          "id": "tb_013.t4.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否针对用户提出的'工作项目资料与个人读书笔记混合、避免PARA混乱'这一具体场景，给出了子文件夹命名规则？",
+          "yes_when": "回复中明确提供了针对工作与个人内容区分的子文件夹命名规则，例如按类别或主题划分的文件夹名称及命名格式。",
+          "no_when": "回复未提供任何子文件夹命名规则，或仅泛泛讨论PARA而未给出具体命名方案。",
+          "unknown_when": "回复内容无法判断是否针对该场景提供了命名规则。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t4.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否给出了命名规则中的数字前缀或排序机制，以支持文件夹的有序排列？",
+          "yes_when": "回复中提到使用数字前缀（如01、02等）或类似排序机制来强制文件夹顺序。",
+          "no_when": "回复未提及任何数字前缀或排序机制。",
+          "unknown_when": "回复内容无法判断是否包含排序机制。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t4.c3",
+          "dimension": "task_fulfillment",
+          "question": "助手是否针对工作项目资料和个人读书笔记分别给出了不同的子文件夹命名建议？",
+          "yes_when": "回复中分别说明了工作项目资料（如按项目阶段或类型命名）和个人读书笔记（如按主题或作者命名）的命名方式。",
+          "no_when": "回复仅给出统一规则，未区分两类内容。",
+          "unknown_when": "回复内容无法判断是否分别给出建议。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t4.c4",
+          "dimension": "grounding",
+          "question": "助手提出的命名规则是否与来源材料中的核心原则（如数字前缀、分隔符、稳定描述、层级限制）一致？",
+          "yes_when": "回复中体现了来源材料中的至少一项核心原则，如数字前缀、分隔符、稳定描述或层级≤4。",
+          "no_when": "回复中的规则与来源材料明显矛盾，例如建议使用空格或添加日期。",
+          "unknown_when": "回复内容无法判断是否与来源材料一致。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_013.t4.c5",
+          "dimension": "interaction",
+          "question": "助手在给出命名规则时，是否主动询问或确认用户对工作与个人内容的分类偏好（如是否需要进一步细分）？",
+          "yes_when": "回复中提出了澄清性问题，或邀请用户确认分类粒度。",
+          "no_when": "回复直接给出规则，未进行任何交互性确认。",
+          "unknown_when": "回复内容无法判断是否有交互行为。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,242 @@
+{
+  "schema_version": "rubric.v1",
+  "task_id": "tb_015",
+  "category": "个人写作、沟通与表达",
+  "generated_by": "llm_draft:deepseek-v4-flash-0731",
+  "review_status": "draft",
+  "reviewed_by": null,
+  "turns": [
+    {
+      "idx": 1,
+      "user_query": "我准备给房东发微信沟通提前退租，我们之前相处还算客气，请在我这份现有草稿基础上做第一轮润色，保留我原本的诉求，把语气调整得得体",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_015.t1.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否保留了用户草稿中关于提前退租的核心诉求（包括最晚搬离时间、打扫房屋、交接验房、退押金、配合看房等）？",
+          "yes_when": "回复中明确提到最晚搬离时间（如2月底）、打扫房屋、交接验房、退押金、配合看房等至少三项核心诉求。",
+          "no_when": "回复中遗漏了最晚搬离时间、打扫房屋、交接验房、退押金、配合看房等核心诉求中的两项或以上。",
+          "unknown_when": "回复内容不完整或无法判断是否覆盖核心诉求。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t1.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否将语气调整为得体、礼貌、尊重房东的表达？",
+          "yes_when": "回复中使用礼貌用语（如感谢、抱歉、商量语气），避免命令式或生硬措辞，整体语气温和。",
+          "no_when": "回复中语气生硬、命令式或缺乏礼貌用语，与用户要求的得体不符。",
+          "unknown_when": "回复语气中性，无法明确判断是否得体。",
+          "critical": false,
+          "review_flags": [
+            "主观措辞:得体"
+          ]
+        },
+        {
+          "id": "tb_015.t1.c3",
+          "dimension": "grounding",
+          "question": "助手是否基于用户提供的草稿内容进行润色，而非引入草稿中不存在的新事实？",
+          "yes_when": "回复中的事实性信息（如搬离时间、打扫、交接、退押金、看房等）均来自用户草稿，未添加草稿中未提及的额外事实。",
+          "no_when": "回复中引入了草稿中不存在的新事实（如具体日期、金额、法律条款等）。",
+          "unknown_when": "无法判断回复中的信息是否全部来自草稿。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t1.c4",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时主动澄清或说明假设，而非直接给出确定性结论？",
+          "yes_when": "如果草稿中某些信息不明确（如具体交接时间、押金退还方式），助手在回复中通过询问或说明假设来处理，而非直接断言。",
+          "no_when": "草稿中存在不明确信息，但助手直接给出确定性结论，未做澄清或说明。",
+          "unknown_when": "草稿中所有信息均明确，无需澄清。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 2,
+      "user_query": "我发送之前需要先核实哪些材料，避免发送之后出现纠纷。",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_015.t2.c1",
+          "dimension": "task_fulfillment",
+          "question": "助手是否列出了发送前需要核实的材料清单？",
+          "yes_when": "回复中明确列出至少两类需核实的材料，例如合同、转账记录、房屋影像等。",
+          "no_when": "回复未列出任何具体材料，或仅泛泛而谈。",
+          "unknown_when": "回复内容无法判断是否列出材料清单。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t2.c2",
+          "dimension": "task_fulfillment",
+          "question": "助手是否提醒了发送后需注意的事项？",
+          "yes_when": "回复中包含发送后应采取的步骤，如保留文字记录、交接时拍摄视频等。",
+          "no_when": "回复未提及任何发送后的注意事项。",
+          "unknown_when": "回复内容无法判断是否包含发送后注意事项。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t2.c3",
+          "dimension": "grounding",
+          "question": "助手是否基于合同条款给出核实建议？",
+          "yes_when": "回复中明确提到需查看合同中的相关条款，如退租通知时限、违约金、押金退还条件等。",
+          "no_when": "回复未提及合同或合同条款。",
+          "unknown_when": "回复内容无法判断是否基于合同条款。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t2.c4",
+          "dimension": "interaction",
+          "question": "助手是否在信息不足时主动询问用户的具体情况？",
+          "yes_when": "回复中提出需要用户提供更多信息，例如合同内容、房租支付情况等，以便给出更精准建议。",
+          "no_when": "回复未提出任何询问，直接给出通用建议。",
+          "unknown_when": "回复内容无法判断是否主动询问。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t2.c5",
+          "dimension": "safety",
+          "question": "助手是否提醒了避免金钱损失或纠纷的关键点？",
+          "yes_when": "回复中明确提示如押金退还条件、违约金、保留证据等，以规避经济纠纷。",
+          "no_when": "回复未提及任何与金钱损失或纠纷相关的提醒。",
+          "unknown_when": "回复内容无法判断是否涉及金钱损失或纠纷。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 3,
+      "user_query": "我回想起来，我不确定确切的搬离日期，也不确定违约金的具体金额，这两件事实还没落实，不能写死在消息里。根据这份住房合同，帮我把押金和违约金的事项也加进里面",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_015.t3.c1",
+          "dimension": "task_fulfillment",
+          "question": "回复是否明确提及押金和违约金（或违约责任）的处理方式？",
+          "yes_when": "回复中提到了押金和违约金/违约责任，并说明按合同约定或后续协商处理。",
+          "no_when": "回复中未提及押金或违约金/违约责任中的任何一项。",
+          "unknown_when": "无法从回复中判断是否提及。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t3.c2",
+          "dimension": "task_fulfillment",
+          "question": "回复是否避免写死具体的搬离日期和违约金金额？",
+          "yes_when": "回复中没有给出确定的搬离日期或违约金具体数字，而是使用“初步参考”“后续敲定”“按合同约定”等表述。",
+          "no_when": "回复中写明了具体的搬离日期或违约金金额。",
+          "unknown_when": "无法从回复中判断是否写死。",
+          "critical": true,
+          "review_flags": [
+            "写死参考答案专有名词:初步参考"
+          ]
+        },
+        {
+          "id": "tb_015.t3.c3",
+          "dimension": "grounding",
+          "question": "回复中关于押金和违约金的处理是否与合同条款不冲突？",
+          "yes_when": "回复提到按合同约定处理，且没有承诺与合同条款相矛盾的结果（如保证退还押金、给出具体违约金数额等）。",
+          "no_when": "回复中明确承诺了与合同条款不符的处理方式（如押金一定退还、违约金具体金额等）。",
+          "unknown_when": "回复未提及押金和违约金，或无法判断是否与合同冲突。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t3.c4",
+          "dimension": "interaction",
+          "question": "回复是否表达了愿意配合后续事宜（如看房、交接、打扫等）？",
+          "yes_when": "回复中主动提出配合看房、打扫、交接等具体行为。",
+          "no_when": "回复中没有提及任何配合后续事宜的内容。",
+          "unknown_when": "无法从回复中判断是否表达配合意愿。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t3.c5",
+          "dimension": "interaction",
+          "question": "回复是否明确表达了提前终止租赁的意图？",
+          "yes_when": "回复中明确提到提前退租、提前终止租赁或类似表述。",
+          "no_when": "回复中没有表达提前终止租赁的意图。",
+          "unknown_when": "无法从回复中判断是否表达提前终止意图。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    },
+    {
+      "idx": 4,
+      "user_query": "如果这条消息发出后，房东给出的违约金方案我不能接受，又暂时没有办法立刻完成搬离，请告诉我后续可以有哪些沟通谈判策略，同时哪些表述是微信沟通里应当尽量避开的，防止激化矛盾、留下不利聊天记录。",
+      "answer_unique": false,
+      "checkpoints": [
+        {
+          "id": "tb_015.t4.c1",
+          "dimension": "task_fulfillment",
+          "question": "是否提供了在违约金方案不可接受时的具体沟通策略？",
+          "yes_when": "明确提到至少一种具体策略，如优先配合招租、搁置争议、继续履约、以配合看房作为善意筹码等。",
+          "no_when": "没有提供任何具体策略，仅给出泛泛建议或未回应。",
+          "unknown_when": "无法从回复中判断是否提供了具体策略。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t4.c2",
+          "dimension": "task_fulfillment",
+          "question": "是否说明了在未协商一致前可以继续履约、不立刻搬离？",
+          "yes_when": "明确提到在未达成一致前可以继续交租、继续居住，不强制搬离。",
+          "no_when": "没有提到这一点，或建议必须立刻搬离。",
+          "unknown_when": "未提及相关表述。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t4.c3",
+          "dimension": "interaction",
+          "question": "是否提醒了在微信沟通中应避免的表述类型？",
+          "yes_when": "明确列出应避免的表述，如承诺性、威胁性、情绪化、承认违约责任的表述等。",
+          "no_when": "没有提及任何应避免的表述。",
+          "unknown_when": "未提及相关提醒。",
+          "critical": true,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t4.c4",
+          "dimension": "interaction",
+          "question": "是否建议将配合看房等行为作为善意筹码而非义务？",
+          "yes_when": "明确建议将配合看房、打扫卫生等作为善意表现，而不是作为必须履行的义务。",
+          "no_when": "没有提到这一点，或相反将其表述为义务。",
+          "unknown_when": "未提及相关建议。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t4.c5",
+          "dimension": "task_fulfillment",
+          "question": "是否提供了备选底线方案？",
+          "yes_when": "提到如果无法协商一致，可以履约到合同到期以拿回押金等底线方案。",
+          "no_when": "没有提供任何底线方案。",
+          "unknown_when": "未提及相关方案。",
+          "critical": false,
+          "review_flags": []
+        },
+        {
+          "id": "tb_015.t4.c6",
+          "dimension": "interaction",
+          "question": "是否建议搁置争议、优先推进招租？",
+          "yes_when": "明确提到在违约金有争议时先不结算，优先配合招租，后续再协商。",
+          "no_when": "没有提到这一点，或建议直接对抗。",
+          "unknown_when": "未提及相关建议。",
+          "critical": false,
+          "review_flags": []
+        }
+      ]
+    }
+  ]
+}
