@@ -19,7 +19,7 @@
 
 说明:
   - 只把 workspace_files + turns[].user_message 注入沙箱
-  - expected_artifacts 仅用于宿主侧检查，不会发给 agent
+  - 运行后只下载新增或修改的文件，并记录 created / modified / deleted
   - 当前镜像无 mock Jira/Gmail；agent 只能用 bash/读写文件完成交付物
   - 每题始终生成 *.run.log；成功生成 *.trajectory.json，失败生成 *.failure.json
   - run.log 会逐轮记录 user message、tool input/output/error 与 assistant reply
@@ -29,14 +29,19 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import os
 import re
+import shutil
+import tarfile
+import tempfile
 import time
 import traceback
 from collections import Counter
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
 
 from create_eval_sandbox import DEFAULT_PATH, ROOT, create_sandbox, run
@@ -431,6 +436,7 @@ def load_tasks(path: Path) -> List[Dict[str, Any]]:
         else:
             tasks = [data]
     for t in tasks:
+        t["_task_source_dir"] = str(path.resolve().parent)
         if t.get("schema_version") not in (None, "sandbox_task.v1"):
             raise ValueError(
                 f"unsupported schema_version={t.get('schema_version')} "
@@ -463,16 +469,172 @@ def llm_envs() -> Dict[str, str]:
     }
 
 
-def write_workspace(sbx, workdir: str, files: List[Dict[str, str]]) -> None:
-    run(sbx, f"mkdir -p {workdir} && rm -rf {workdir}/* {workdir}/.[!.]* 2>/dev/null; true")
+def resolve_workspace_source(item: Dict[str, Any], source_dir: Path) -> Path:
+    raw_source_path = item.get("source_path")
+    if not isinstance(raw_source_path, str) or not raw_source_path:
+        raise ValueError(f"workspace file missing source_path: {item.get('path')}")
+    relative = Path(raw_source_path)
+    if relative.is_absolute():
+        raise ValueError(f"workspace source_path must be relative: {raw_source_path}")
+
+    root = source_dir.resolve()
+    source = (root / relative).resolve()
+    try:
+        source.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"workspace source_path escapes task directory: {raw_source_path}") from exc
+    if not source.is_file():
+        raise ValueError(f"workspace source file not found: {raw_source_path}")
+    return source
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_workspace_source(item: Dict[str, Any], source: Path) -> None:
+    expected_sha256 = item.get("sha256")
+    if not expected_sha256:
+        return
+    actual_sha256 = sha256_file(source)
+    if actual_sha256 != expected_sha256:
+        raise ValueError(
+            f"workspace file sha256 mismatch: {item.get('path')} "
+            f"expected={expected_sha256} actual={actual_sha256}"
+        )
+
+
+def workspace_file_size(item: Dict[str, Any], source_dir: Path) -> int:
+    if item.get("source_path"):
+        return resolve_workspace_source(item, source_dir).stat().st_size
+    content = item.get("content", "")
+    if not isinstance(content, str):
+        raise ValueError(f"workspace text file content must be a string: {item.get('path')}")
+    return len(content.encode("utf-8"))
+
+
+def workspace_file_sha256(item: Dict[str, Any], source_dir: Path) -> str:
+    if item.get("source_path"):
+        source = resolve_workspace_source(item, source_dir)
+        return sha256_file(source)
+    content = item.get("content", "")
+    if not isinstance(content, str):
+        raise ValueError(f"workspace text file content must be a string: {item.get('path')}")
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def normalize_workspace_relative_path(raw_path: str) -> str:
+    if not isinstance(raw_path, str) or not raw_path:
+        raise ValueError("workspace path must be a non-empty string")
+    path = PurePosixPath(raw_path.lstrip("/"))
+    if not path.parts or path == PurePosixPath(".") or ".." in path.parts:
+        raise ValueError(f"unsafe workspace path: {raw_path!r}")
+    return path.as_posix()
+
+
+def record_workspace_baseline(
+    baseline: Dict[str, str],
+    items: List[Dict[str, Any]],
+    source_dir: Path,
+) -> None:
+    for item in items:
+        rel = normalize_workspace_relative_path(item["path"])
+        baseline[rel] = workspace_file_sha256(item, source_dir)
+
+
+def build_turn_user_message(turn: Dict[str, Any]) -> str:
+    message = turn["user_message"]
+    attachments = turn.get("attachments") or []
+    if not attachments:
+        return message
+    attachment_lines = "\n".join(f"- {path}" for path in attachments)
+    return f"{message}\n\n本轮附件已放在工作区，请先读取附件内容再回答：\n{attachment_lines}"
+
+
+def workspace_files_by_path(files: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    result: Dict[str, Dict[str, Any]] = {}
+    for item in files or []:
+        path = item.get("path")
+        if not path:
+            raise ValueError("workspace file missing path")
+        if path in result:
+            raise ValueError(f"duplicate workspace file path: {path}")
+        result[path] = item
+    return result
+
+
+def write_workspace_files(
+    sbx,
+    workdir: str,
+    files: List[Dict[str, Any]],
+    source_dir: Path,
+) -> None:
     for item in files or []:
         rel = item["path"].lstrip("/")
-        content = item.get("content", "")
         remote = f"{workdir}/{rel}"
         parent = str(Path(remote).parent)
         run(sbx, f"mkdir -p {json.dumps(parent)}")
-        # e2b files.write 比 shell 转义更稳妥（中文路径 / 多行正文）
-        sbx.files.write(remote, content)
+        if item.get("source_path"):
+            source = resolve_workspace_source(item, source_dir)
+            verify_workspace_source(item, source)
+            # e2b files.write 支持 IO；直接流式上传 sidecar 文件，无需 Base64。
+            with source.open("rb") as stream:
+                sbx.files.write(remote, stream)
+        else:
+            content = item.get("content", "")
+            if not isinstance(content, str):
+                raise ValueError(
+                    f"workspace text file content must be a string: {item.get('path')}"
+                )
+            sbx.files.write(remote, content)
+
+
+def write_workspace(
+    sbx,
+    workdir: str,
+    files: List[Dict[str, Any]],
+    source_dir: Path,
+) -> None:
+    run(sbx, f"mkdir -p {workdir} && rm -rf {workdir}/* {workdir}/.[!.]* 2>/dev/null; true")
+    write_workspace_files(sbx, workdir, files, source_dir)
+
+
+def initial_workspace_files(task: Dict[str, Any]) -> List[Dict[str, Any]]:
+    attachment_paths = {
+        path
+        for turn in (task.get("turns") or [])
+        for path in (turn.get("attachments") or [])
+    }
+    files = task.get("workspace_files") or []
+    by_path = workspace_files_by_path(files)
+    missing = sorted(attachment_paths - set(by_path))
+    if missing:
+        raise ValueError(f"turn attachments missing from workspace_files: {missing}")
+    return [item for item in files if item["path"] not in attachment_paths]
+
+
+def stage_turn_attachments(
+    sbx,
+    workdir: str,
+    turn: Dict[str, Any],
+    files_by_path: Dict[str, Dict[str, Any]],
+    source_dir: Path,
+) -> List[str]:
+    paths = turn.get("attachments") or []
+    missing = sorted(set(paths) - set(files_by_path))
+    if missing:
+        raise ValueError(f"turn attachments missing from workspace_files: {missing}")
+    write_workspace_files(
+        sbx,
+        workdir,
+        [files_by_path[path] for path in paths],
+        source_dir,
+    )
+    return paths
 
 
 def wait_serve(sbx, base: str, seconds: int = 60) -> None:
@@ -624,45 +786,111 @@ def fetch_messages(sbx, base: str, session_id: str) -> List[Dict[str, Any]]:
     return json.loads(resp.stdout or "[]")
 
 
-def collect_artifacts(sbx, workdir: str, expected: List[str]) -> Dict[str, Optional[str]]:
-    artifacts: Dict[str, Optional[str]] = {}
-    # 期望产物
-    for rel in expected or []:
-        remote = f"{workdir}/{rel.lstrip('/')}"
-        try:
-            artifacts[rel] = sbx.files.read(remote)
-        except Exception:
-            artifacts[rel] = None
-    # 再扫一遍工作区（相对路径），便于归因
-    listing = run(
+def project_relative_path(path: Path, project_root: Path) -> str:
+    resolved = path.resolve()
+    root = project_root.resolve()
+    try:
+        return resolved.relative_to(root).as_posix()
+    except ValueError as exc:
+        raise ValueError(
+            f"artifact output must be inside project root: {resolved} (root={root})"
+        ) from exc
+
+
+def read_workspace_file_payloads(
+    sbx,
+    workdir: str,
+    remote_archive: str,
+) -> Dict[str, bytes]:
+    """归档并读取工作区中的全部普通文件；忽略 .git 与非普通文件。"""
+    run(
         sbx,
-        f"cd {workdir} && find . -type f ! -path './.git/*' | head -n 200",
-        timeout=60,
+        f"tar -C {json.dumps(workdir)} --exclude='./.git' "
+        f"-cf {json.dumps(remote_archive)} .",
+        timeout=300,
     )
-    for line in (listing.stdout or "").splitlines():
-        rel = line.strip()
-        if not rel or rel == ".":
-            continue
-        if rel.startswith("./"):
-            rel = rel[2:]
-        if rel in artifacts:
-            continue
-        # 跳过超大二进制粗暴截断：只收文本类 / 期望外的小文件
-        try:
-            content = sbx.files.read(f"{workdir}/{rel}")
-            if content is None:
+    archive_bytes = sbx.files.read(remote_archive, format="bytes")
+    if not isinstance(archive_bytes, (bytes, bytearray)):
+        raise TypeError(
+            "e2b files.read(format='bytes') returned "
+            f"{type(archive_bytes).__name__}, expected bytes"
+        )
+
+    payloads: Dict[str, bytes] = {}
+    with tarfile.open(fileobj=io.BytesIO(bytes(archive_bytes)), mode="r:") as archive:
+        for member in archive.getmembers():
+            if not member.isfile():
                 continue
-            if len(content) > 200_000:
-                artifacts[rel] = content[:200_000] + "\n…[truncated]"
-            else:
-                artifacts[rel] = content
-        except Exception:
-            artifacts[rel] = None
-    return artifacts
+            rel = normalize_workspace_relative_path(member.name)
+            source = archive.extractfile(member)
+            if source is None:
+                raise RuntimeError(f"cannot read archived workspace file: {rel}")
+            payloads[rel] = source.read()
+    return payloads
 
 
-def check_expected(artifacts: Dict[str, Optional[str]], expected: List[str]) -> Dict[str, bool]:
-    return {path: bool(artifacts.get(path)) for path in (expected or [])}
+def workspace_payload_hashes(payloads: Dict[str, bytes]) -> Dict[str, str]:
+    return {
+        path: hashlib.sha256(payload).hexdigest()
+        for path, payload in payloads.items()
+    }
+
+
+def build_workspace_diff(
+    before_hashes: Dict[str, str],
+    after_hashes: Dict[str, str],
+) -> Dict[str, List[str]]:
+    return {
+        "created": sorted(path for path in after_hashes if path not in before_hashes),
+        "modified": sorted(
+            path
+            for path, digest in after_hashes.items()
+            if path in before_hashes and before_hashes[path] != digest
+        ),
+        "deleted": sorted(path for path in before_hashes if path not in after_hashes),
+    }
+
+
+def download_workspace_artifacts(
+    sbx,
+    workdir: str,
+    artifact_dir: Path,
+    project_root: Path,
+    baseline_hashes: Dict[str, str],
+) -> tuple[Dict[str, str], Dict[str, List[str]]]:
+    """下载最终工作区中新增或修改的文件，并返回路径映射与工作区差异。"""
+    project_relative_path(artifact_dir, project_root)
+    artifact_dir.parent.mkdir(parents=True, exist_ok=True)
+    if artifact_dir.exists():
+        raise FileExistsError(f"artifact directory already exists: {artifact_dir}")
+
+    file_payloads = read_workspace_file_payloads(
+        sbx,
+        workdir,
+        "/tmp/eval-workspace-final.tar",
+    )
+    final_hashes = workspace_payload_hashes(file_payloads)
+    workspace_diff = build_workspace_diff(baseline_hashes, final_hashes)
+    created = workspace_diff["created"]
+    modified = workspace_diff["modified"]
+
+    staging_dir = Path(
+        tempfile.mkdtemp(prefix=f".{artifact_dir.name}.", dir=artifact_dir.parent)
+    )
+    artifacts: Dict[str, str] = {}
+    try:
+        for rel in created + modified:
+            local_path = staging_dir.joinpath(*PurePosixPath(rel).parts)
+            local_path.parent.mkdir(parents=True, exist_ok=True)
+            local_path.write_bytes(file_payloads[rel])
+            final_path = artifact_dir.joinpath(*PurePosixPath(rel).parts)
+            artifacts[rel] = project_relative_path(final_path, project_root)
+        staging_dir.rename(artifact_dir)
+    except Exception:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
+
+    return artifacts, workspace_diff
 
 
 def safe_remote_read(sbx, path: str, limit: int = 200_000) -> Optional[str]:
@@ -694,6 +922,11 @@ def capture_failure_diagnostics(
     session_id: Optional[str],
     workdir: str,
     task: Dict[str, Any],
+    artifact_dir: Path,
+    project_root: Path,
+    baseline_hashes: Dict[str, str],
+    captured_artifacts: Optional[Dict[str, str]] = None,
+    captured_workspace_diff: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, Any]:
     diagnostics: Dict[str, Any] = {
         "messages": [],
@@ -725,14 +958,24 @@ def capture_failure_diagnostics(
             "exit_status": safe_remote_read(sbx, f"/tmp/resp_t{idx}.status"),
         }
 
-    expected = task.get("expected_artifacts") or []
-    try:
-        artifacts = collect_artifacts(sbx, workdir, expected)
-    except Exception as exc:
-        diagnostics["artifacts_capture_error"] = f"{type(exc).__name__}: {exc}"
-        artifacts = {}
+    if captured_artifacts is not None and captured_workspace_diff is not None:
+        artifacts = captured_artifacts
+        workspace_diff = captured_workspace_diff
+    else:
+        try:
+            artifacts, workspace_diff = download_workspace_artifacts(
+                sbx,
+                workdir,
+                artifact_dir,
+                project_root,
+                baseline_hashes,
+            )
+        except Exception as exc:
+            diagnostics["artifacts_capture_error"] = f"{type(exc).__name__}: {exc}"
+            artifacts = {}
+            workspace_diff = {"created": [], "modified": [], "deleted": []}
     diagnostics["artifacts"] = artifacts
-    diagnostics["expected_check"] = check_expected(artifacts, expected)
+    diagnostics["workspace_diff"] = workspace_diff
     return diagnostics
 
 
@@ -748,6 +991,7 @@ def run_one_task(
     out_path = out_dir / f"{task_id}__{stamp}.trajectory.json"
     log_path = out_dir / f"{task_id}__{stamp}.run.log"
     failure_path = out_dir / f"{task_id}__{stamp}.failure.json"
+    artifact_dir = out_dir / f"{task_id}__{stamp}.artifacts"
     # 简单续跑：同 task 已有成功产物且非 force 则跳过
     if not force:
         existing = sorted(out_dir.glob(f"{task_id}__*.trajectory.json"))
@@ -759,6 +1003,8 @@ def run_one_task(
     logger = TaskLogger(log_path)
     model_id = os.getenv("EVAL_LLM_MODEL", "deepseek-v4-flash-0731")
     workdir = f"/workspace/tasks/{task_id}"
+    task_source_dir = Path(task.get("_task_source_dir") or Path.cwd()).resolve()
+    project_root = ROOT.parent.resolve()
     port = int(os.getenv("EVAL_OPENCODE_PORT", "4096"))
     stage = "initialize"
     current_turn: Optional[int] = None
@@ -768,6 +1014,14 @@ def run_one_task(
     session_id: Optional[str] = None
     turn_logs: List[Dict[str, Any]] = []
     logged_message_ids: set[str] = set()
+    baseline_hashes: Dict[str, str] = {}
+    artifacts: Dict[str, str] = {}
+    workspace_diff: Dict[str, List[str]] = {
+        "created": [],
+        "modified": [],
+        "deleted": [],
+    }
+    artifacts_captured = False
 
     logger.log(f"==== {task_id} | turns={len(task['turns'])} ====")
     logger.log(f"RUN_LOG={log_path}")
@@ -786,10 +1040,19 @@ def run_one_task(
             sbx.files.write("/opt/opencode/config/opencode.json", config.read_text(encoding="utf-8"))
 
         stage = "write_workspace"
-        write_workspace(sbx, workdir, task.get("workspace_files") or [])
+        task_workspace_files = task.get("workspace_files") or []
+        task_workspace_files_by_path = workspace_files_by_path(task_workspace_files)
+        initial_files = initial_workspace_files(task)
+        write_workspace(
+            sbx,
+            workdir,
+            initial_files,
+            task_source_dir,
+        )
+        record_workspace_baseline(baseline_hashes, initial_files, task_source_dir)
         logger.block(
             "WORKSPACE_INPUT_FILES",
-            [item.get("path") for item in (task.get("workspace_files") or [])],
+            [item.get("path") for item in task_workspace_files],
         )
 
         stage = "start_opencode_serve"
@@ -819,7 +1082,21 @@ def run_one_task(
             idx = int(turn.get("idx") or 0)
             current_turn = idx
             stage = f"turn_{idx}"
-            msg = turn["user_message"]
+            staged_attachments = stage_turn_attachments(
+                sbx,
+                workdir,
+                turn,
+                task_workspace_files_by_path,
+                task_source_dir,
+            )
+            if staged_attachments:
+                record_workspace_baseline(
+                    baseline_hashes,
+                    [task_workspace_files_by_path[path] for path in staged_attachments],
+                    task_source_dir,
+                )
+                logger.block(f"TURN {idx} ATTACHMENTS", staged_attachments)
+            msg = build_turn_user_message(turn)
             logger.log(f"---- TURN {idx} START | user_chars={len(msg)} ----")
             logger.block(f"TURN {idx} USER_MESSAGE", msg)
             messages_before = fetch_messages(sbx, base, session_id)
@@ -862,14 +1139,17 @@ def run_one_task(
         messages = fetch_messages(sbx, base, session_id)
         tool_usage = summarize_tool_usage(messages)
         logger.block("TOOL_USAGE_SUMMARY", tool_usage)
-        stage = "collect_artifacts"
-        expected = task.get("expected_artifacts") or []
-        artifacts = collect_artifacts(sbx, workdir, expected)
-        expected_ok = check_expected(artifacts, expected)
-        artifact_complete = all(expected_ok.values()) if expected_ok else True
-        logger.block("EXPECTED_CHECK", expected_ok)
-        if not artifact_complete:
-            logger.log("WARNING: trajectory captured, but one or more expected artifacts are missing")
+        stage = "download_artifacts"
+        artifacts, workspace_diff = download_workspace_artifacts(
+            sbx,
+            workdir,
+            artifact_dir,
+            project_root,
+            baseline_hashes,
+        )
+        artifacts_captured = True
+        logger.block("WORKSPACE_DIFF", workspace_diff)
+        logger.log(f"ARTIFACT_DIR={artifact_dir}")
 
         stage = "write_trajectory"
         trajectory = {
@@ -888,34 +1168,38 @@ def run_one_task(
                 "schema_version": task.get("schema_version", "sandbox_task.v1"),
                 "workspace": workdir,
                 "workspace_files": [
-                    {"path": f["path"], "bytes": len(f.get("content") or "")}
+                    {
+                        "path": f["path"],
+                        "bytes": workspace_file_size(f, task_source_dir),
+                    }
                     for f in (task.get("workspace_files") or [])
                 ],
                 "turns": [
-                    {"idx": t.get("idx"), "user_message": t.get("user_message")}
+                    {
+                        "idx": t.get("idx"),
+                        "user_message": t.get("user_message"),
+                        "attachments": t.get("attachments") or [],
+                    }
                     for t in task.get("turns") or []
                 ],
-                # 评测侧字段：不进 agent，仅落盘便于后续 scoring
-                "expected_artifacts": expected,
             },
             "session": session,
             "turn_logs": turn_logs,
             "messages": messages,
             "tool_usage": tool_usage,
+            "artifact_storage": "project_relative_paths",
             "artifacts": artifacts,
-            "expected_check": expected_ok,
-            "artifact_complete": artifact_complete,
+            "workspace_diff": workspace_diff,
             "redaction": redaction_metadata(),
         }
         write_sanitized_json(out_path, trajectory)
         logger.log(f"TRAJECTORY={out_path}")
-        logger.log(f"ARTIFACT_COMPLETE={artifact_complete}")
         return {
             "path": str(out_path),
             "log_path": str(log_path),
+            "artifact_dir": project_relative_path(artifact_dir, project_root),
             "skipped": False,
-            "artifact_complete": artifact_complete,
-            "expected_check": expected_ok,
+            "workspace_diff": workspace_diff,
             "tool_usage": tool_usage,
         }
     except Exception as exc:
@@ -923,7 +1207,7 @@ def run_one_task(
         diagnostics: Dict[str, Any] = {
             "messages": [],
             "artifacts": {},
-            "expected_check": {},
+            "workspace_diff": {"created": [], "modified": [], "deleted": []},
             "capture_error": "sandbox was not created",
         }
         if sbx is not None:
@@ -934,12 +1218,23 @@ def run_one_task(
                     session_id=session_id,
                     workdir=workdir,
                     task=task,
+                    artifact_dir=artifact_dir,
+                    project_root=project_root,
+                    baseline_hashes=baseline_hashes,
+                    captured_artifacts=artifacts if artifacts_captured else None,
+                    captured_workspace_diff=(
+                        workspace_diff if artifacts_captured else None
+                    ),
                 )
             except Exception as capture_exc:
                 diagnostics = {
                     "messages": [],
                     "artifacts": {},
-                    "expected_check": {},
+                    "workspace_diff": {
+                        "created": [],
+                        "modified": [],
+                        "deleted": [],
+                    },
                     "capture_error": f"{type(capture_exc).__name__}: {capture_exc}",
                 }
 
@@ -970,17 +1265,41 @@ def run_one_task(
                 "opencode_version": "1.18.16",
             },
             "model": {"provider_id": "openai", "model_id": model_id},
-            "task": task,
+            "task": {
+                "task_id": task_id,
+                "schema_version": task.get("schema_version", "sandbox_task.v1"),
+                "workspace": workdir,
+                "workspace_files": [
+                    {
+                        "path": f["path"],
+                        "bytes": workspace_file_size(f, task_source_dir),
+                    }
+                    for f in (task.get("workspace_files") or [])
+                ],
+                "turns": [
+                    {
+                        "idx": t.get("idx"),
+                        "user_message": t.get("user_message"),
+                        "attachments": t.get("attachments") or [],
+                    }
+                    for t in task.get("turns") or []
+                ],
+            },
             "session": session,
             "completed_turns": turn_logs,
             "partial_messages": partial_messages,
             "tool_usage": tool_usage,
+            "artifact_storage": "project_relative_paths",
             "artifacts": diagnostics.get("artifacts") or {},
-            "expected_check": diagnostics.get("expected_check") or {},
+            "workspace_diff": diagnostics.get("workspace_diff") or {
+                "created": [],
+                "modified": [],
+                "deleted": [],
+            },
             "diagnostics": {
                 key: value
                 for key, value in diagnostics.items()
-                if key not in {"messages", "artifacts", "expected_check"}
+                if key not in {"messages", "artifacts", "workspace_diff"}
             },
             "redaction": redaction_metadata(),
         }
@@ -1078,7 +1397,6 @@ def main() -> int:
             else:
                 safe_print(
                     f"[OK] {task['task_id']} "
-                    f"artifact_complete={result.get('artifact_complete')} "
                     f"tools={json.dumps(result.get('tool_usage') or {}, ensure_ascii=False)} "
                     f"log={result.get('log_path')}"
                 )

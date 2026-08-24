@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
 import sys
+import tarfile
 import tempfile
 import types
 import unittest
@@ -28,6 +30,151 @@ import run_task_eval as target  # noqa: E402
 
 
 class RunTaskEvalRedactionTest(unittest.TestCase):
+    def test_failure_diagnostics_ignore_expected_artifact_metadata(self) -> None:
+        class TaskWithGuard(dict):
+            def get(self, key, default=None):
+                if key == "expected_artifacts":
+                    raise AssertionError("runner must ignore expected_artifacts")
+                return super().get(key, default)
+
+        task = TaskWithGuard(
+            turns=[],
+            expected_artifacts=["fixed/output/name.md"],
+        )
+        sandbox = types.SimpleNamespace()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            workspace_diff = {
+                "created": ["actual.md"],
+                "modified": [],
+                "deleted": [],
+            }
+            with (
+                patch.object(target, "safe_remote_read", return_value=None),
+                patch.object(
+                    target,
+                    "download_workspace_artifacts",
+                    return_value=({"actual.md": "results/run.artifacts/actual.md"}, workspace_diff),
+                ),
+            ):
+                diagnostics = target.capture_failure_diagnostics(
+                    sandbox,
+                    base=None,
+                    session_id=None,
+                    workdir="/workspace",
+                    task=task,
+                    artifact_dir=project_root / "results" / "run.artifacts",
+                    project_root=project_root,
+                    baseline_hashes={},
+                )
+
+        self.assertEqual(
+            diagnostics["artifacts"],
+            {"actual.md": "results/run.artifacts/actual.md"},
+        )
+        self.assertEqual(diagnostics["workspace_diff"], workspace_diff)
+        self.assertNotIn("expected_check", diagnostics)
+
+    def test_download_artifacts_keeps_only_created_and_modified_files(self) -> None:
+        old_input = b"old input"
+        new_input = b"new input"
+        unchanged = b"unchanged"
+        generated = b"\x89PNG\r\n\x1a\nimage"
+        archive_buffer = io.BytesIO()
+        with tarfile.open(fileobj=archive_buffer, mode="w") as archive:
+            for name, payload in (
+                ("./input.txt", new_input),
+                ("./unchanged.txt", unchanged),
+                ("./output/chart.png", generated),
+            ):
+                info = tarfile.TarInfo(name)
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+
+        class FakeFiles:
+            def __init__(self, payload: bytes) -> None:
+                self.payload = payload
+                self.reads = []
+
+            def read(self, path: str, format: str = "text") -> bytes:
+                self.reads.append((path, format))
+                return self.payload
+
+        files = FakeFiles(archive_buffer.getvalue())
+        sandbox = types.SimpleNamespace(files=files)
+        baseline = {
+            "input.txt": hashlib.sha256(old_input).hexdigest(),
+            "unchanged.txt": hashlib.sha256(unchanged).hexdigest(),
+            "deleted.txt": hashlib.sha256(b"deleted").hexdigest(),
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            artifact_dir = project_root / "results" / "run.artifacts"
+            with patch.object(target, "run"):
+                artifacts, workspace_diff = target.download_workspace_artifacts(
+                    sandbox,
+                    "/workspace",
+                    artifact_dir,
+                    project_root,
+                    baseline,
+                )
+
+            self.assertEqual(
+                artifacts,
+                {
+                    "input.txt": "results/run.artifacts/input.txt",
+                    "output/chart.png": "results/run.artifacts/output/chart.png",
+                },
+            )
+            self.assertEqual(
+                workspace_diff,
+                {
+                    "created": ["output/chart.png"],
+                    "modified": ["input.txt"],
+                    "deleted": ["deleted.txt"],
+                },
+            )
+            self.assertEqual((artifact_dir / "input.txt").read_bytes(), new_input)
+            self.assertEqual(
+                (artifact_dir / "output" / "chart.png").read_bytes(), generated
+            )
+            self.assertFalse((artifact_dir / "unchanged.txt").exists())
+
+        self.assertEqual(
+            files.reads,
+            [("/tmp/eval-workspace-final.tar", "bytes")],
+        )
+
+    def test_download_artifacts_rejects_archive_path_traversal(self) -> None:
+        archive_buffer = io.BytesIO()
+        with tarfile.open(fileobj=archive_buffer, mode="w") as archive:
+            payload = b"escape"
+            info = tarfile.TarInfo("../escape.txt")
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
+
+        files = types.SimpleNamespace(
+            read=lambda path, format="text": archive_buffer.getvalue()
+        )
+        sandbox = types.SimpleNamespace(files=files)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            artifact_dir = project_root / "results" / "run.artifacts"
+            with (
+                patch.object(target, "run"),
+                self.assertRaisesRegex(ValueError, "unsafe workspace path"),
+            ):
+                target.download_workspace_artifacts(
+                    sandbox,
+                    "/workspace",
+                    artifact_dir,
+                    project_root,
+                    {},
+                )
+            self.assertFalse(artifact_dir.exists())
+
     def test_runtime_secret_is_replaced_without_needing_known_key_format(self) -> None:
         secret = "opaque-runtime-credential-123456789"
         with patch.dict(os.environ, {"EVAL_LLM_API_KEY": secret}, clear=False):

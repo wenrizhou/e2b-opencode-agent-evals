@@ -97,6 +97,15 @@ export EVAL_LLM_API_KEY=<key>
 python create_eval_sandbox.py
 ```
 
+`run_task_eval.py` 支持两种 `workspace_files` 内容：普通文本继续使用
+`{"path":"说明.md","content":"..."}`；PDF、DOCX 等 sidecar 附件使用
+`{"path":"附件.pdf","source_path":"task_assets/.../附件.pdf","sha256":"..."}`。
+`source_path` 必须是相对于题库 JSON/JSONL 所在目录的安全相对路径。runner 会校验
+SHA-256，并通过文件流直接上传到 e2b 工作区，不把二进制内容嵌入 JSONL。
+如附件只属于特定轮次，可在对应 turn 增加 `"attachments":["附件.pdf"]`；
+runner 会延迟到该轮开始前才把附件写入工作区，并在发送消息时补充附件路径；
+原始 `user_message` 字段保持不变，后续轮次仍可继续访问已经注入的附件。
+
 `build_and_push.sh` 里的 `docker run --network none` 自检是最值钱的一步——它在推送之前就把"镜像里还有没有残留外网依赖"这件事验证掉了，比推上去创建沙箱再试错省一个数量级的时间。
 
 ## 换模型 = 只改两个环境变量

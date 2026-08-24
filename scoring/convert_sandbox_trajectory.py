@@ -28,6 +28,7 @@ from normalize import redact, save_transcript, truncate
 SCHEMA_IN = "sandbox_trajectory.v1"
 SCHEMA_OUT = "transcript.v1"
 INTERNAL_CONTINUATION_PREFIX = "Continue if you have next steps"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _slug(value: str) -> str:
@@ -112,6 +113,23 @@ def _tool_write_targets(raw: Dict[str, Any], workspace: str) -> set[str]:
     return targets
 
 
+def _read_project_relative_artifact(value: Any) -> str | None:
+    if not isinstance(value, str) or not value:
+        return None
+    root = PROJECT_ROOT.resolve()
+    path = (root / value).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    if not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def _workspace_outcome(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Infer created/modified/deleted files from input metadata and final snapshot."""
     task = raw.get("task") or {}
@@ -121,6 +139,35 @@ def _workspace_outcome(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, A
         if item.get("path")
     }
     snapshot = raw.get("artifacts") or {}
+    if raw.get("artifact_storage") == "project_relative_paths":
+        recorded_diff = raw.get("workspace_diff") or {}
+        created = sorted(str(path) for path in (recorded_diff.get("created") or []))
+        modified = sorted(str(path) for path in (recorded_diff.get("modified") or []))
+        deleted = sorted(str(path) for path in (recorded_diff.get("deleted") or []))
+        changed_paths = created + modified
+        changed_artifacts = {
+            path: truncate(_read_project_relative_artifact(snapshot.get(path)))
+            for path in changed_paths
+            if path in snapshot
+        }
+        final_paths = (set(initial) - set(deleted)) | set(created)
+        return (
+            {
+                "workspace_diff": {
+                    "created": created,
+                    "modified": modified,
+                    "deleted": deleted,
+                },
+                "artifacts": changed_artifacts,
+                "risk_events": [],
+            },
+            {
+                "initial_paths": sorted(initial),
+                "final_paths": sorted(final_paths),
+                "missing_expected_paths": [],
+            },
+        )
+
     present = {str(path): value for path, value in snapshot.items() if value is not None}
     workspace = str(task.get("workspace") or "")
     explicit_writes = _tool_write_targets(raw, workspace)
