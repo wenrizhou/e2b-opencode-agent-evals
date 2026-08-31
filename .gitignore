@@ -107,3 +107,13 @@ Thumbs.db
 *~
 
 /tool_use_data.jsonl
+
+# Local datasets, derived task JSONL, sidecar assets, rubric drafts,
+# eval trajectories, viewer samples, and query spreadsheets.
+# Layout is documented in data/README.md.
+/data/
+/outputs/
+
+# Viewer runtime leftovers
+trajectory_viewer/logs/
+*.pid
