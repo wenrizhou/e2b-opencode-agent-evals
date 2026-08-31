@@ -1,0 +1,16 @@
+[Unit]
+Description=Trajectory Viewer
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=@VIEWER_ROOT@
+ExecStart=@PYTHON_BIN@ @VIEWER_ROOT@/server.py --host @VIEWER_BIND@ --port @VIEWER_PORT@ --scan-interval @SCAN_INTERVAL@
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

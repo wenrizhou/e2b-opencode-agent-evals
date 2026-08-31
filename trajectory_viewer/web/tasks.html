@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>题目浏览</title>
+  <link rel="stylesheet" href="assets/styles.css?v=20260827-tasks1">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <nav class="mode-nav" aria-label="查看模式">
+          <a href="index.html">轨迹对比</a>
+          <a class="active" href="tasks.html">题目浏览</a>
+        </nav>
+        <h1>题目数据</h1>
+        <label class="search-box">
+          <span aria-hidden="true">⌕</span>
+          <input id="task-search" type="search" placeholder="搜索题目或 Task ID" autocomplete="off">
+        </label>
+      </div>
+      <div class="sidebar-meta" id="sidebar-meta">正在读取题目…</div>
+      <nav class="task-list" id="task-list" aria-label="题目列表"></nav>
+      <div class="sidebar-foot">
+        <span>未运行任务浏览器</span>
+        <button class="text-button" id="reload-button" type="button">重新读取</button>
+      </div>
+    </aside>
+    <main class="main-pane">
+      <div id="page-status" class="page-status">正在加载…</div>
+      <div id="task-root" class="comparison-root" hidden></div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="js/task-page.js?v=20260827-tasks1"></script>
+</body>
+</html>

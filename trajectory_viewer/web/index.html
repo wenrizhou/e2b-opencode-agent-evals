@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>双轨迹对比</title>
+  <link rel="stylesheet" href="assets/styles.css?v=20260827-tasks1">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <nav class="mode-nav" aria-label="查看模式">
+          <a class="active" href="index.html">轨迹对比</a>
+          <a href="tasks.html">题目浏览</a>
+        </nav>
+        <h1>对比任务</h1>
+        <label class="search-box">
+          <span aria-hidden="true">⌕</span>
+          <input id="task-search" type="search" placeholder="搜索任务或 Task ID" autocomplete="off">
+        </label>
+      </div>
+      <div class="sidebar-meta" id="sidebar-meta">正在读取轨迹…</div>
+      <nav class="task-list" id="task-list" aria-label="可对比任务"></nav>
+      <div class="sidebar-foot">
+        <span>轨迹标注查看器</span>
+        <button class="text-button" id="reload-button" type="button">重新读取</button>
+      </div>
+    </aside>
+    <main class="main-pane">
+      <div id="page-status" class="page-status">正在加载…</div>
+      <div id="comparison-root" class="comparison-root" hidden></div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="js/comparison-page.js?v=20260827-tasks1"></script>
+</body>
+</html>
