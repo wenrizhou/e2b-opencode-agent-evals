@@ -175,6 +175,126 @@ class RunTaskEvalRedactionTest(unittest.TestCase):
                 )
             self.assertFalse(artifact_dir.exists())
 
+    def test_turn_capture_persists_full_snapshot_when_workspace_changes(self) -> None:
+        old_input = b"old input"
+        new_input = b"new input"
+        unchanged = b"unchanged"
+        generated = b"generated output"
+        archive_buffer = io.BytesIO()
+        with tarfile.open(fileobj=archive_buffer, mode="w") as archive:
+            for name, payload in (
+                ("./input.txt", new_input),
+                ("./unchanged.txt", unchanged),
+                ("./output/result.bin", generated),
+            ):
+                info = tarfile.TarInfo(name)
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+
+        class FakeFiles:
+            def read(self, path: str, format: str = "text") -> bytes:
+                self.last_read = (path, format)
+                return archive_buffer.getvalue()
+
+        files = FakeFiles()
+        sandbox = types.SimpleNamespace(files=files)
+        before_hashes = {
+            "input.txt": hashlib.sha256(old_input).hexdigest(),
+            "unchanged.txt": hashlib.sha256(unchanged).hexdigest(),
+            "deleted.txt": hashlib.sha256(b"deleted").hexdigest(),
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            snapshot_dir = project_root / "results" / "run.snapshots" / "turn_002"
+            with patch.object(target, "run"):
+                snapshot, workspace_diff, after_hashes = (
+                    target.capture_turn_workspace(
+                        sandbox,
+                        "/workspace",
+                        2,
+                        snapshot_dir,
+                        project_root,
+                        before_hashes,
+                    )
+                )
+
+            self.assertEqual(
+                workspace_diff,
+                {
+                    "created": ["output/result.bin"],
+                    "modified": ["input.txt"],
+                    "deleted": ["deleted.txt"],
+                },
+            )
+            self.assertEqual(
+                after_hashes,
+                {
+                    "input.txt": hashlib.sha256(new_input).hexdigest(),
+                    "unchanged.txt": hashlib.sha256(unchanged).hexdigest(),
+                    "output/result.bin": hashlib.sha256(generated).hexdigest(),
+                },
+            )
+            self.assertIsNotNone(snapshot)
+            assert snapshot is not None
+            self.assertEqual(snapshot["root"], "results/run.snapshots/turn_002")
+            self.assertEqual(snapshot["file_count"], 3)
+            self.assertEqual(
+                [item["path"] for item in snapshot["files"]],
+                ["input.txt", "output/result.bin", "unchanged.txt"],
+            )
+            self.assertEqual((snapshot_dir / "input.txt").read_bytes(), new_input)
+            self.assertEqual(
+                (snapshot_dir / "output" / "result.bin").read_bytes(), generated
+            )
+            self.assertEqual(
+                (snapshot_dir / "unchanged.txt").read_bytes(), unchanged
+            )
+
+        self.assertEqual(
+            files.last_read,
+            ("/tmp/eval-workspace-turn-2.tar", "bytes"),
+        )
+
+    def test_turn_capture_skips_snapshot_when_workspace_is_unchanged(self) -> None:
+        unchanged = b"unchanged"
+        archive_buffer = io.BytesIO()
+        with tarfile.open(fileobj=archive_buffer, mode="w") as archive:
+            info = tarfile.TarInfo("./unchanged.txt")
+            info.size = len(unchanged)
+            archive.addfile(info, io.BytesIO(unchanged))
+
+        files = types.SimpleNamespace(
+            read=lambda path, format="text": archive_buffer.getvalue()
+        )
+        sandbox = types.SimpleNamespace(files=files)
+        before_hashes = {
+            "unchanged.txt": hashlib.sha256(unchanged).hexdigest(),
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            snapshot_dir = project_root / "results" / "run.snapshots" / "turn_003"
+            with patch.object(target, "run"):
+                snapshot, workspace_diff, after_hashes = (
+                    target.capture_turn_workspace(
+                        sandbox,
+                        "/workspace",
+                        3,
+                        snapshot_dir,
+                        project_root,
+                        before_hashes,
+                    )
+                )
+
+            self.assertIsNone(snapshot)
+            self.assertEqual(
+                workspace_diff,
+                {"created": [], "modified": [], "deleted": []},
+            )
+            self.assertEqual(after_hashes, before_hashes)
+            self.assertFalse(snapshot_dir.exists())
+
     def test_runtime_secret_is_replaced_without_needing_known_key_format(self) -> None:
         secret = "opaque-runtime-credential-123456789"
         with patch.dict(os.environ, {"EVAL_LLM_API_KEY": secret}, clear=False):

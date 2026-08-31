@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from create_eval_sandbox import DEFAULT_PATH, ROOT, create_sandbox, run
+from opencode_runtime_config import selected_model_id, sync_runtime_opencode_config
 
 
 def serve_envs() -> Dict[str, str]:
@@ -170,10 +171,7 @@ def check_once(
 
         config_path = ROOT / "opencode.json"
         if config_path.is_file():
-            sbx.files.write(
-                "/opt/opencode/config/opencode.json",
-                config_path.read_text(encoding="utf-8"),
-            )
+            sync_runtime_opencode_config(sbx, config_path, selected_model_id())
 
         workdir = "/workspace/opencode-startup-check"
         run(sbx, f"mkdir -p {workdir}", timeout=10, check=True)

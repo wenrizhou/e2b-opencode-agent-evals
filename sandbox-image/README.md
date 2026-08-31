@@ -106,19 +106,99 @@ SHA-256，并通过文件流直接上传到 e2b 工作区，不把二进制内�
 runner 会延迟到该轮开始前才把附件写入工作区，并在发送消息时补充附件路径；
 原始 `user_message` 字段保持不变，后续轮次仍可继续访问已经注入的附件。
 
+每轮 assistant 完成后，runner 都会扫描工作区并在 `turn_logs[]` 写入该轮的
+`workspace_diff`。只有检测到文件新增、修改或删除时，才会保存该轮结束状态的
+完整普通文件快照，并在 `workspace_snapshot` 中记录路径、字节数、SHA-256 和
+宿主侧副本路径；没有变化时该字段为 `null`，也不会创建对应的快照目录。快照按
+`<task_id>__<timestamp>.snapshots/turn_<idx>/` 保存，并排除 `.git` 和非普通文件。
+本轮附件会在建立 diff 基线前注入，因此不会被误记为模型创建的文件。
+
 `build_and_push.sh` 里的 `docker run --network none` 自检是最值钱的一步——它在推送之前就把"镜像里还有没有残留外网依赖"这件事验证掉了，比推上去创建沙箱再试错省一个数量级的时间。
 
-## 换模型 = 只改两个环境变量
+## 换模型：默认 DeepSeek，运行时切换任意 OpenAI 兼容模型
 
-这是整套设计的落点。镜像不动、`opencode.json` 不动，只改：
+`opencode.json` 始终保留默认的 `deepseek-v4-flash-0731` 配置。冒烟脚本和轨迹
+生成器会读取 `EVAL_LLM_MODEL`，将选中的模型自动注册到沙箱内的运行时 OpenCode
+配置，同时继承默认模型的 `tool_call` 和上下文限制。整个过程不会修改仓库里的
+`opencode.json`，也不需要重新构建镜像。
+
+沿用现有 DeepSeek 网关时，继续使用 `.env` 里的默认配置即可：
 
 ```bash
-EVAL_LLM_BASE_URL=http://gateway/v1
-EVAL_LLM_API_KEY=xxx
-# 网关侧按 key 或 header 路由到 MiniCPM / GPT / Qwen
+cd sandbox-image
+python run_task_eval.py --tasks ../data/05_sidecar_multiturn/tasks.jsonl --limit 1
 ```
 
-如果不同模型的上下文窗口差异大，`limit.context` 也要跟着调——但**要调就所有模型一起调成同一个值**，否则就不是"只换大脑"了。
+切换到北京 Router 上已部署的模型时，只覆盖本次运行的 API 地址、密钥和模型 ID：
+
+```bash
+cd sandbox-image
+
+export EVAL_LLM_BASE_URL=https://beijing-router.modelbest.co/v1
+export EVAL_LLM_API_KEY=EMPTY
+export EVAL_LLM_MODEL=/user/lvhongya/sft_minicpm5_2.6b_0709_exp_model/minicpm5_2.6b_model.job_771115_sft_think_step_660
+
+# 先确认沙箱能访问 Router，且 OpenCode 能实际调用文件工具。
+SMOKE_LEVEL=full python create_eval_sandbox.py
+
+# 再生成一条多轮轨迹。
+python run_task_eval.py \
+  --tasks ../data/03_workspace_tasks/tool_use_data_personal_education_workspace_tasks_zh.jsonl \
+  --limit 1 \
+  --turn-wait 900 \
+  --out results/job_771115_step_660
+```
+
+Router 根据 `EVAL_LLM_MODEL` 的完整字符串定位 worker，因此 `/user/...` 和
+`/beijing_ceph/user/...` 不能互换；使用探活返回 HTTP 200 的那个路径。thinking
+模型可能需要更大的 `--turn-wait`。普通聊天返回 200 只能证明接口可达，必须通过
+完整冒烟确认沙箱到 Router 的网络连通性以及模型自主工具调用能力。
+
+如果不同模型的上下文窗口差异大，应统一调整 `opencode.json` 中默认模型的
+`limit.context`；运行时注册的模型会继承这一限制，保证所有参评模型使用相同的
+上下文窗口。
+
+### E2B 控制通道模型中继（sandbox 无法直连模型网关时）
+
+当开发机可以访问模型网关，但 E2B sandbox 无法访问时，可启用实验性的控制通道
+中继：OpenCode 请求 sandbox 内 `127.0.0.1` 代理；代理将请求写入临时队列；运行
+runner 的开发机进程通过 E2B 文件 API 取出请求、调用真实模型网关，再把原始响应
+写回 sandbox。上游 API Key 只保留在开发机进程中，不写入 sandbox。
+
+```text
+OpenCode → sandbox 本地代理 → E2B 文件控制通道
+         → 开发机 runner → beijing-router
+```
+
+不启用时仍使用原来的直连模式。启用中继：
+
+```bash
+export EVAL_LLM_BASE_URL=https://beijing-router.modelbest.co/v1
+export EVAL_LLM_API_KEY=EMPTY
+export EVAL_LLM_MODEL=/user/lvhongya/sft_minicpm5_2.6b_0709_exp_model/minicpm5_2.6b_model.job_771115_sft_think_step_660
+export E2B_MODEL_RELAY=1
+
+# 中继会缓冲一整次 SSE 响应，thinking 模型需留足上游及单轮超时。
+export E2B_MODEL_RELAY_UPSTREAM_TIMEOUT=1800
+
+KEEP_SANDBOX=1 SMOKE_LEVEL=full python create_eval_sandbox.py
+```
+
+冒烟通过后生成一条轨迹：
+
+```bash
+python run_task_eval.py \
+  --tasks ../data/03_workspace_tasks/tool_use_data_personal_education_workspace_tasks_zh.jsonl \
+  --limit 1 \
+  --turn-wait 2400 \
+  --out results/job_771115_step_660_relay
+```
+
+中继保留 Router 的 HTTP 状态、响应体以及 `text/event-stream` 数据，OpenAI
+`tool_calls` 不经过二次解析。为了适配 E2B 文件控制通道，SSE 会在开发机完整收取后
+一次性写回，因此首个 token 延迟会增加。runner 进程必须在整个任务期间持续运行；
+runner 退出，中继也随之停止。中继只解决网络连通性，不会修复模型在
+`tool_choice=auto` 下不产生标准 `tool_calls` 的问题。
 
 ## 待办
 

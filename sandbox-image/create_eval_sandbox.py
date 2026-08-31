@@ -15,13 +15,17 @@
 
 import json
 import os
+import shlex
 import sys
 import time
 import traceback
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from e2b import Sandbox
+from e2b_model_relay import relay_enabled, start_model_relay_from_env
+from opencode_runtime_config import selected_model_id, sync_runtime_opencode_config
 
 ROOT = Path(__file__).resolve().parent
 # 优先读本目录 .env；其次复用仓库根目录 .env（不覆盖已有值）
@@ -47,6 +51,16 @@ ALLOW_INTERNET = os.getenv("ALLOW_INTERNET", "0") == "1"
 
 def create_sandbox():
     """创建沙箱。资源给 2C4G——1C1G 跑不动 opencode + 本地服务。"""
+    relay_mode = relay_enabled()
+    relay_port = int(os.getenv("E2B_MODEL_RELAY_PORT", "18080"))
+    sandbox_llm_base_url = (
+        f"http://127.0.0.1:{relay_port}/v1"
+        if relay_mode
+        else os.getenv("EVAL_LLM_BASE_URL", "")
+    )
+    sandbox_llm_api_key = (
+        "e2b-local-relay" if relay_mode else os.getenv("EVAL_LLM_API_KEY", "")
+    )
     custom_config = {
         "image": IMAGE,
         "imageRegistryType": "enterprise",
@@ -74,8 +88,8 @@ def create_sandbox():
             "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
             "OPENCODE_DISABLE_LSP_DOWNLOAD": "1",
             "EVAL_OPENCODE_SERVE": os.getenv("EVAL_OPENCODE_SERVE", "0"),
-            "EVAL_LLM_BASE_URL": os.getenv("EVAL_LLM_BASE_URL", ""),
-            "EVAL_LLM_API_KEY": os.getenv("EVAL_LLM_API_KEY", ""),
+            "EVAL_LLM_BASE_URL": sandbox_llm_base_url,
+            "EVAL_LLM_API_KEY": sandbox_llm_api_key,
         },
     )
     if DOMAIN:
@@ -121,6 +135,92 @@ def run(sbx, cmd, envs=None, timeout=300, check=False):
             stdout = getattr(e, "stdout", "") or ""
             stderr = f"{type(e).__name__}: {e}"
         return _R()
+
+
+def probe_model_gateway(sbx, base, model, llm_envs):
+    """Check sandbox-side DNS and chat connectivity without hiding curl errors."""
+    hostname = urlparse(base).hostname
+    if hostname:
+        quoted_hostname = shlex.quote(hostname)
+        dns_probe = run(
+            sbx,
+            f"getent hosts {quoted_hostname} || echo DNS_LOOKUP_FAILED",
+            timeout=20,
+        )
+        print(f"  沙箱 DNS ({hostname}): {(dns_probe.stdout or '').strip() or 'NO_OUTPUT'}")
+
+    proxy_probe = run(
+        sbx,
+        "python -c 'import os; names=(\"http_proxy\",\"https_proxy\","
+        "\"HTTP_PROXY\",\"HTTPS_PROXY\"); "
+        "print(\"SANDBOX_PROXY_SET=\" + str(any(os.getenv(name) for name in names)))'",
+        envs=llm_envs,
+        timeout=20,
+    )
+    print(f"  {(proxy_probe.stdout or '').strip() or 'SANDBOX_PROXY_SET=UNKNOWN'}")
+
+    request_path = "/tmp/gw_chat_request.json"
+    body_path = "/tmp/gw_chat_response.json"
+    error_path = "/tmp/gw_chat_error.log"
+    sbx.files.write(
+        request_path,
+        json.dumps(
+            {
+                "model": model,
+                "messages": [{"role": "user", "content": "ping"}],
+                "stream": False,
+                "max_tokens": 8,
+            },
+            ensure_ascii=False,
+        ),
+    )
+    quoted_url = shlex.quote(f"{base}/chat/completions")
+    chat_probe = run(
+        sbx,
+        "curl -sS --connect-timeout 10 --max-time 30 "
+        f"-o {body_path} -w 'HTTP=%{{http_code}}' "
+        f"-X POST {quoted_url} "
+        "-H 'Content-Type: application/json' "
+        '-H "Authorization: Bearer $EVAL_LLM_API_KEY" '
+        f"--data @{request_path} 2>{error_path}; "
+        "curl_exit=$?; printf '\\nCURL_EXIT=%s\\n' \"$curl_exit\"; "
+        f"printf 'RESPONSE='; head -c 500 {body_path} 2>/dev/null; "
+        f"printf '\\nCURL_ERROR='; head -c 500 {error_path} 2>/dev/null; echo",
+        envs=llm_envs,
+        timeout=50,
+    )
+    output = (chat_probe.stdout or "").strip()
+    if output:
+        print("  chat probe:\n    " + output.replace("\n", "\n    "))
+    else:
+        print(f"  chat probe: NO_OUTPUT ({chat_probe.stderr or 'unknown error'})")
+
+    lines = output.splitlines()
+    http_status = next(
+        (line.strip().split("=", 1)[1] for line in lines if line.strip().startswith("HTTP=")),
+        "000",
+    )
+    curl_exit = next(
+        (
+            line.strip().split("=", 1)[1]
+            for line in lines
+            if line.strip().startswith("CURL_EXIT=")
+        ),
+        "unknown",
+    )
+    if curl_exit != "0":
+        print(
+            "  ❌ E2B 沙箱无法正常访问模型网关；"
+            "请检查沙箱 DNS、Cybertron 内网访问配置，以及沙箱到 Router 的网络路径。"
+        )
+        return False
+    if http_status != "200":
+        print(
+            f"  ❌ 已成功连接模型网关，但网关返回 HTTP {http_status}；"
+            "请根据 RESPONSE 检查模型路径、worker 健康状态或请求参数。"
+        )
+        return False
+    return True
 
 
 def smoke(sbx):
@@ -182,45 +282,48 @@ def smoke(sbx):
         return True
 
     print("\n[4/4] agent 循环 + 工具调用")
-    # 用仓库里最新 opencode.json 覆盖镜像内配置（可换 model id 而无需重建镜像）
+    model = selected_model_id()
+    # 按当前模型生成运行时配置；默认 DeepSeek 配置和镜像均无需修改。
     local_cfg = ROOT / "opencode.json"
     if local_cfg.is_file():
-        sbx.files.write("/opt/opencode/config/opencode.json", local_cfg.read_text())
-        print("  已同步本地 opencode.json → 沙箱")
+        sync_runtime_opencode_config(sbx, local_cfg, model)
+        print(f"  已同步运行时 OpenCode 配置 → 沙箱 (model={model})")
 
-    model = os.getenv("EVAL_LLM_MODEL", "deepseek-v4-flash-0731")
-    model_ref = os.getenv("EVAL_OPENCODE_MODEL", f"openai/{model}")
-    base = os.getenv("EVAL_LLM_BASE_URL", "").rstrip("/")
-    print(f"  探测网关: {base}/models (model={model}, opencode={model_ref})")
-    probe = run(
-        sbx,
-        "timeout 20 curl -sS -o /tmp/gw_models.json -w '%{http_code}' "
-        f'"{base}/models" -H "Authorization: Bearer $EVAL_LLM_API_KEY" || echo FAIL',
-        envs=llm_envs,
-        timeout=40,
-    )
-    print(f"  /models => {probe.stdout.strip()}")
-    if "200" not in probe.stdout:
-        print("  ⚠️ 网关 /models 未返回 200，继续尝试 chat（部分网关无此端点）")
+    model_relay = None
+    try:
+        if relay_enabled():
+            upstream = llm_envs["EVAL_LLM_BASE_URL"]
+            model_relay = start_model_relay_from_env(sbx)
+            llm_envs = model_relay.client_envs(llm_envs)
+            print(f"  使用 E2B 控制通道中继: {llm_envs['EVAL_LLM_BASE_URL']} → {upstream}")
 
-    chat_probe = run(
-        sbx,
-        "timeout 60 curl -sS -X POST "
-        f'"{base}/chat/completions" '
-        '-H "Content-Type: application/json" '
-        '-H "Authorization: Bearer $EVAL_LLM_API_KEY" '
-        f"-d '{{\"model\":\"{model}\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}],\"stream\":false,\"max_tokens\":8}}' "
-        "| head -c 500; echo",
-        envs=llm_envs,
-        timeout=90,
-    )
-    print("  chat probe:", (chat_probe.stdout or "")[:400])
+        model_ref = os.getenv("EVAL_OPENCODE_MODEL", f"openai/{model}")
+        base = llm_envs["EVAL_LLM_BASE_URL"].rstrip("/")
+        print(f"  探测网关: {base}/models (model={model}, opencode={model_ref})")
+        probe = run(
+            sbx,
+            "timeout 20 curl -sS -o /tmp/gw_models.json -w '%{http_code}' "
+            f'"{base}/models" -H "Authorization: Bearer $EVAL_LLM_API_KEY" || echo FAIL',
+            envs=llm_envs,
+            timeout=40,
+        )
+        print(f"  /models => {probe.stdout.strip()}")
+        if "200" not in probe.stdout:
+            print("  ⚠️ 网关 /models 未返回 200，继续尝试 chat（部分网关无此端点）")
 
-    # 重要发现：`opencode run` 子命令在该沙箱内核下会卡在 bun runtime（init 后 GC/线程
-    # livelock，与网络/网关无关）；而 `opencode serve` + HTTP API 完全可用，且更契合本方案
-    # （结构化轨迹：工具调用/token/成本）。因此 agent 驱动统一走 serve API。
-    prov_id = model_ref.split("/", 1)[0] if "/" in model_ref else "openai"
-    return drive_via_serve(sbx, llm_envs, prov_id, model)
+        if not probe_model_gateway(sbx, base, model, llm_envs):
+            return False
+
+        # `opencode run` 在该沙箱内核下会卡住；统一走 serve API 记录结构化轨迹。
+        prov_id = model_ref.split("/", 1)[0] if "/" in model_ref else "openai"
+        return drive_via_serve(sbx, llm_envs, prov_id, model)
+    finally:
+        if model_relay is not None:
+            model_relay.stop()
+            print(
+                f"  中继已停止: requests={model_relay.request_count} "
+                f"last_error={model_relay.last_error or 'none'}"
+            )
 
 
 def drive_via_serve(sbx, llm_envs, provider_id, model_id):
@@ -327,6 +430,9 @@ def drive_via_serve(sbx, llm_envs, provider_id, model_id):
             break
         if "HAS_FILE" in out:
             produced = True
+        elif "RESP_DONE" in out:
+            print("  agent 请求已结束但没有生成文件，提前输出诊断信息。")
+            break
 
     r2 = run(
         sbx,

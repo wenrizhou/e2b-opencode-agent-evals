@@ -23,6 +23,7 @@
   - 当前镜像无 mock Jira/Gmail；agent 只能用 bash/读写文件完成交付物
   - 每题始终生成 *.run.log；成功生成 *.trajectory.json，失败生成 *.failure.json
   - run.log 会逐轮记录 user message、tool input/output/error 与 assistant reply
+  - 每轮扫描工作区；仅在文件发生增删改时保存该轮完整快照
   - 控制台、run.log、trajectory/failure/summary 落盘前都会强制脱敏
 """
 
@@ -45,6 +46,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
 
 from create_eval_sandbox import DEFAULT_PATH, ROOT, create_sandbox, run
+from e2b_model_relay import relay_enabled, start_model_relay_from_env
+from opencode_runtime_config import selected_model_id, sync_runtime_opencode_config
 
 try:
     from dotenv import load_dotenv
@@ -851,6 +854,79 @@ def build_workspace_diff(
     }
 
 
+def workspace_diff_has_changes(workspace_diff: Dict[str, List[str]]) -> bool:
+    return any(workspace_diff.get(kind) for kind in ("created", "modified", "deleted"))
+
+
+def persist_workspace_snapshot(
+    payloads: Dict[str, bytes],
+    snapshot_dir: Path,
+    project_root: Path,
+) -> Dict[str, Any]:
+    """保存一轮结束时的完整普通文件副本，并返回轨迹清单。"""
+    project_relative_path(snapshot_dir, project_root)
+    snapshot_dir.parent.mkdir(parents=True, exist_ok=True)
+    if snapshot_dir.exists():
+        raise FileExistsError(f"workspace snapshot directory already exists: {snapshot_dir}")
+
+    staging_dir = Path(
+        tempfile.mkdtemp(prefix=f".{snapshot_dir.name}.", dir=snapshot_dir.parent)
+    )
+    files: List[Dict[str, Any]] = []
+    try:
+        for rel in sorted(payloads):
+            payload = payloads[rel]
+            local_path = staging_dir.joinpath(*PurePosixPath(rel).parts)
+            local_path.parent.mkdir(parents=True, exist_ok=True)
+            local_path.write_bytes(payload)
+            final_path = snapshot_dir.joinpath(*PurePosixPath(rel).parts)
+            files.append(
+                {
+                    "path": rel,
+                    "bytes": len(payload),
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                    "snapshot_path": project_relative_path(final_path, project_root),
+                }
+            )
+        staging_dir.rename(snapshot_dir)
+    except Exception:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
+
+    return {
+        "root": project_relative_path(snapshot_dir, project_root),
+        "file_count": len(files),
+        "total_bytes": sum(item["bytes"] for item in files),
+        "files": files,
+    }
+
+
+def capture_turn_workspace(
+    sbx,
+    workdir: str,
+    turn_idx: int,
+    snapshot_dir: Path,
+    project_root: Path,
+    before_hashes: Dict[str, str],
+) -> tuple[Optional[Dict[str, Any]], Dict[str, List[str]], Dict[str, str]]:
+    """扫描一轮结束状态；仅在发生增删改时落盘完整快照。"""
+    payloads = read_workspace_file_payloads(
+        sbx,
+        workdir,
+        f"/tmp/eval-workspace-turn-{turn_idx}.tar",
+    )
+    after_hashes = workspace_payload_hashes(payloads)
+    workspace_diff = build_workspace_diff(before_hashes, after_hashes)
+    workspace_snapshot = None
+    if workspace_diff_has_changes(workspace_diff):
+        workspace_snapshot = persist_workspace_snapshot(
+            payloads,
+            snapshot_dir,
+            project_root,
+        )
+    return workspace_snapshot, workspace_diff, after_hashes
+
+
 def download_workspace_artifacts(
     sbx,
     workdir: str,
@@ -992,6 +1068,7 @@ def run_one_task(
     log_path = out_dir / f"{task_id}__{stamp}.run.log"
     failure_path = out_dir / f"{task_id}__{stamp}.failure.json"
     artifact_dir = out_dir / f"{task_id}__{stamp}.artifacts"
+    snapshot_root = out_dir / f"{task_id}__{stamp}.snapshots"
     # 简单续跑：同 task 已有成功产物且非 force 则跳过
     if not force:
         existing = sorted(out_dir.glob(f"{task_id}__*.trajectory.json"))
@@ -1001,7 +1078,7 @@ def run_one_task(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     logger = TaskLogger(log_path)
-    model_id = os.getenv("EVAL_LLM_MODEL", "deepseek-v4-flash-0731")
+    model_id = selected_model_id()
     workdir = f"/workspace/tasks/{task_id}"
     task_source_dir = Path(task.get("_task_source_dir") or Path.cwd()).resolve()
     project_root = ROOT.parent.resolve()
@@ -1015,6 +1092,7 @@ def run_one_task(
     turn_logs: List[Dict[str, Any]] = []
     logged_message_ids: set[str] = set()
     baseline_hashes: Dict[str, str] = {}
+    current_workspace_hashes: Dict[str, str] = {}
     artifacts: Dict[str, str] = {}
     workspace_diff: Dict[str, List[str]] = {
         "created": [],
@@ -1022,6 +1100,7 @@ def run_one_task(
         "deleted": [],
     }
     artifacts_captured = False
+    model_relay = None
 
     logger.log(f"==== {task_id} | turns={len(task['turns'])} ====")
     logger.log(f"RUN_LOG={log_path}")
@@ -1033,11 +1112,16 @@ def run_one_task(
         sbx = create_sandbox()
         logger.log(f"sandbox_id={getattr(sbx, 'sandbox_id', None)}")
 
-        # 同步最新本地 opencode.json（换模型名时不必重建镜像）
+        if relay_enabled():
+            stage = "start_model_relay"
+            model_relay = start_model_relay_from_env(sbx, log=logger.log)
+            envs = model_relay.client_envs(envs)
+
+        # 基于默认配置注册本次模型；切换模型不修改 opencode.json，也不重建镜像。
         stage = "sync_opencode_config"
         config = ROOT / "opencode.json"
         if config.exists():
-            sbx.files.write("/opt/opencode/config/opencode.json", config.read_text(encoding="utf-8"))
+            sync_runtime_opencode_config(sbx, config, model_id)
 
         stage = "write_workspace"
         task_workspace_files = task.get("workspace_files") or []
@@ -1050,6 +1134,7 @@ def run_one_task(
             task_source_dir,
         )
         record_workspace_baseline(baseline_hashes, initial_files, task_source_dir)
+        current_workspace_hashes = dict(baseline_hashes)
         logger.block(
             "WORKSPACE_INPUT_FILES",
             [item.get("path") for item in task_workspace_files],
@@ -1095,7 +1180,13 @@ def run_one_task(
                     [task_workspace_files_by_path[path] for path in staged_attachments],
                     task_source_dir,
                 )
+                record_workspace_baseline(
+                    current_workspace_hashes,
+                    [task_workspace_files_by_path[path] for path in staged_attachments],
+                    task_source_dir,
+                )
                 logger.block(f"TURN {idx} ATTACHMENTS", staged_attachments)
+            turn_workspace_before = dict(current_workspace_hashes)
             msg = build_turn_user_message(turn)
             logger.log(f"---- TURN {idx} START | user_chars={len(msg)} ----")
             logger.block(f"TURN {idx} USER_MESSAGE", msg)
@@ -1123,6 +1214,22 @@ def run_one_task(
             logged_message_ids.update(
                 item_id for item_id in (message_id(item) for item in new_messages) if item_id
             )
+            stage = f"turn_{idx}_workspace_scan"
+            workspace_snapshot, turn_workspace_diff, current_workspace_hashes = (
+                capture_turn_workspace(
+                    sbx,
+                    workdir,
+                    idx,
+                    snapshot_root / f"turn_{idx:03d}",
+                    project_root,
+                    turn_workspace_before,
+                )
+            )
+            logger.block(f"TURN {idx} WORKSPACE_DIFF", turn_workspace_diff)
+            if workspace_snapshot is not None:
+                logger.block(f"TURN {idx} WORKSPACE_SNAPSHOT", workspace_snapshot)
+            else:
+                logger.log(f"TURN {idx} WORKSPACE_SNAPSHOT=not_saved_no_changes")
             logger.log(f"---- TURN {idx} END | elapsed_s={elapsed:.1f} ----")
             turn_logs.append(
                 {
@@ -1132,6 +1239,8 @@ def run_one_task(
                     "assistant_text": details["assistant_text"],
                     "tools": details["tools"],
                     "finishes": details["finishes"],
+                    "workspace_diff": turn_workspace_diff,
+                    "workspace_snapshot": workspace_snapshot,
                 }
             )
 
@@ -1163,6 +1272,15 @@ def run_one_task(
                 "opencode_version": "1.18.16",
             },
             "model": {"provider_id": "openai", "model_id": model_id},
+            "model_transport": (
+                {
+                    "type": "e2b_control_relay",
+                    "upstream_base_url": os.getenv("EVAL_LLM_BASE_URL"),
+                    "request_count": model_relay.request_count,
+                }
+                if model_relay is not None
+                else {"type": "direct"}
+            ),
             "task": {
                 "task_id": task_id,
                 "schema_version": task.get("schema_version", "sandbox_task.v1"),
@@ -1188,6 +1306,7 @@ def run_one_task(
             "messages": messages,
             "tool_usage": tool_usage,
             "artifact_storage": "project_relative_paths",
+            "workspace_snapshot_storage": "project_relative_paths_when_changed",
             "artifacts": artifacts,
             "workspace_diff": workspace_diff,
             "redaction": redaction_metadata(),
@@ -1265,6 +1384,16 @@ def run_one_task(
                 "opencode_version": "1.18.16",
             },
             "model": {"provider_id": "openai", "model_id": model_id},
+            "model_transport": (
+                {
+                    "type": "e2b_control_relay",
+                    "upstream_base_url": os.getenv("EVAL_LLM_BASE_URL"),
+                    "request_count": model_relay.request_count,
+                    "last_error": model_relay.last_error,
+                }
+                if model_relay is not None
+                else {"type": "direct"}
+            ),
             "task": {
                 "task_id": task_id,
                 "schema_version": task.get("schema_version", "sandbox_task.v1"),
@@ -1290,6 +1419,7 @@ def run_one_task(
             "partial_messages": partial_messages,
             "tool_usage": tool_usage,
             "artifact_storage": "project_relative_paths",
+            "workspace_snapshot_storage": "project_relative_paths_when_changed",
             "artifacts": diagnostics.get("artifacts") or {},
             "workspace_diff": diagnostics.get("workspace_diff") or {
                 "created": [],
@@ -1324,6 +1454,12 @@ def run_one_task(
             tool_usage=tool_usage,
         ) from exc
     finally:
+        if model_relay is not None:
+            model_relay.stop()
+            logger.log(
+                f"model relay stopped: requests={model_relay.request_count} "
+                f"last_error={model_relay.last_error or 'none'}"
+            )
         if sbx is not None and keep_sandbox:
             logger.log(f"KEEP_SANDBOX=1，保留 sandbox_id={getattr(sbx, 'sandbox_id', None)}")
         elif sbx is not None:

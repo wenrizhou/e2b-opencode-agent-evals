@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List
 from urllib.parse import quote
 
 from create_eval_sandbox import ROOT, create_sandbox, run
+from opencode_runtime_config import selected_model_id, sync_runtime_opencode_config
 from run_task_eval import create_session, fetch_messages, llm_envs, start_serve
 
 
@@ -378,7 +379,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    model_id = os.getenv("EVAL_LLM_MODEL", "deepseek-v4-flash-0731")
+    model_id = selected_model_id()
     workdir = "/workspace/opencode-unused-tool-smoke"
     envs = llm_envs()
     port = int(os.getenv("EVAL_OPENCODE_PORT", "4096"))
@@ -388,7 +389,7 @@ def main() -> int:
     try:
         config = ROOT / "opencode.json"
         if config.exists():
-            sbx.files.write("/opt/opencode/config/opencode.json", config.read_text(encoding="utf-8"))
+            sync_runtime_opencode_config(sbx, config, model_id)
         prepare_workspace(sbx, workdir)
         base = start_serve(sbx, workdir, envs, port)
         ids, schemas = tool_catalog(sbx, base, model_id)

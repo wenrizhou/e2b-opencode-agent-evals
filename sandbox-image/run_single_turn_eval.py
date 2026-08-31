@@ -7,15 +7,17 @@ from datetime import datetime
 from pathlib import Path
 
 from create_eval_sandbox import DEFAULT_PATH, ROOT, create_sandbox, run
+from opencode_runtime_config import selected_model_id, sync_runtime_opencode_config
 
 
 def main():
+    model_id = selected_model_id()
     sbx = create_sandbox()
     output_dir = ROOT / "results"
     output_dir.mkdir(exist_ok=True)
     try:
         config = ROOT / "opencode.json"
-        sbx.files.write("/opt/opencode/config/opencode.json", config.read_text())
+        sync_runtime_opencode_config(sbx, config, model_id)
 
         workdir = "/workspace/single-turn"
         run(
@@ -66,7 +68,6 @@ def main():
         session = json.loads(session_response.stdout)
         session_id = session["id"]
 
-        model_id = os.getenv("EVAL_LLM_MODEL", "deepseek-v4-flash-0731")
         prompt = (
             "Read m.py, then create test_m.py containing pytest unit tests for "
             "the add function. Use tools to inspect and modify the workspace."
