@@ -1,0 +1,531 @@
+#!/usr/bin/env python3
+"""Schedule isolated run_task_eval.py processes for an Arena model/task matrix.
+
+Dry runs use only the standard library. Live runs use the existing e2b-eval
+environment, runner, timeout retry policy, redaction, and network smoke test.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from collections import Counter, deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+
+ROOT = Path(__file__).resolve().parent.parent
+ARENA = ROOT / "arena"
+SANDBOX = ROOT / "sandbox-image"
+RUNNER = SANDBOX / "run_task_eval.py"
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
+IMAGE_DIGEST = re.compile(r".+@sha256:[a-fA-F0-9]{64}\Z")
+TERMINAL = {"completed", "failed", "redaction_failed", "invalid_output", "runner_error"}
+
+
+@dataclass
+class Plan:
+    models: list[dict[str, Any]]
+    tasks: list[dict[str, Any]]
+    tasks_path: Path
+    out: Path
+    python: str
+    concurrency: int
+    per_model_concurrency: int
+    turn_wait: int
+    retry_failed: bool
+    dry_run: bool
+
+
+def read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def atomic_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     delete=False) as stream:
+        tmp = Path(stream.name)
+        try:
+            json.dump(value, stream, ensure_ascii=True, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=ARENA / "config.json")
+    parser.add_argument("--models-file", type=Path, default=ARENA / "models.agent4.json")
+    parser.add_argument("--models", help="Comma-separated Arena names; default: all configured entries")
+    parser.add_argument("--gateway-model", action="append", default=[], metavar="NAME=ID")
+    parser.add_argument("--tasks", type=Path)
+    parser.add_argument("--task-id", action="append", default=[])
+    parser.add_argument("--limit", type=int, default=0, help="Task limit per model (0: all)")
+    parser.add_argument("--offset", type=int, default=0)
+    parser.add_argument("--out", type=Path, default=ARENA / "out" / "trajectories")
+    parser.add_argument("--python", help="Interpreter with e2b and python-dotenv installed")
+    parser.add_argument("--concurrency", type=int, default=1, help="Maximum simultaneous task sandboxes")
+    parser.add_argument("--per-model-concurrency", type=int, default=1)
+    parser.add_argument("--turn-wait", type=int, default=300, help="Initial per-turn timeout; runner retry stays unchanged")
+    parser.add_argument("--retry-failed", action="store_true", help="Explicitly rerun previously failed tasks")
+    parser.add_argument("--env-file", action="append", default=[], type=Path)
+    parser.add_argument("--dry-run", action="store_true", help="Print the plan without credentials, SDK imports, or writes")
+    return parser.parse_args(argv)
+
+
+def build_plan(args: argparse.Namespace) -> Plan:
+    cfg = read_json(args.config)
+    local = args.config.with_name("config.local.json")
+    if local.is_file():
+        for key, value in read_json(local).items():
+            if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+                cfg[key].update(value)
+            else:
+                cfg[key] = value
+    if min(args.concurrency, args.per_model_concurrency, args.turn_wait) < 1:
+        raise ValueError("concurrency and turn-wait must be positive")
+    if min(args.limit, args.offset) < 0:
+        raise ValueError("limit and offset must be nonnegative")
+    source_models = read_json(args.models_file).get("models", [])
+    models: dict[str, dict[str, Any]] = {}
+    for entry in source_models:
+        name = entry.get("name")
+        if not isinstance(name, str) or not NAME.fullmatch(name) or name in models:
+            raise ValueError("models must have unique, filesystem-safe names")
+        models[name] = dict(entry)
+    selected = [name.strip() for name in args.models.split(",")] if args.models else list(models)
+    if not selected or len(set(selected)) != len(selected) or any(name not in models for name in selected):
+        raise ValueError("select at least one known, unique model name")
+    overridden: set[str] = set()
+    for override in args.gateway_model:
+        name, separator, model_id = override.partition("=")
+        if not separator or name not in selected or not model_id.strip() or name in overridden:
+            raise ValueError("gateway overrides must be unique NAME=ID entries for selected models")
+        models[name]["gateway_model_id"] = model_id.strip()
+        overridden.add(name)
+    chosen = []
+    for name in selected:
+        model = models[name]
+        if model.get("extra_body"):
+            raise ValueError("extra_body is not supported by the existing runner; configure the model service first")
+        if model.get("admission") == "unavailable":
+            raise ValueError("selected model is marked unavailable")
+        model_id = model.get("gateway_model_id")
+        if model_id is not None and (not isinstance(model_id, str) or not model_id.strip()):
+            raise ValueError("gateway_model_id must be a nonempty string or null")
+        chosen.append({key: model.get(key) for key in
+                       ("name", "source_model", "gateway_model_id", "thinking")})
+    tasks_path = (args.tasks or ROOT / cfg["dataset"]["tasks"]).resolve()
+    text = tasks_path.read_text(encoding="utf-8")
+    tasks = ([json.loads(line) for line in text.splitlines() if line.strip()]
+             if tasks_path.suffix.lower() == ".jsonl" else json.loads(text))
+    if isinstance(tasks, dict):
+        tasks = [tasks]
+    seen: set[str] = set()
+    for task in tasks:
+        task_id = task.get("task_id")
+        if not isinstance(task_id, str) or not NAME.fullmatch(task_id) or task_id in seen:
+            raise ValueError("tasks must have unique, filesystem-safe task_id values")
+        if task.get("schema_version") not in (None, "sandbox_task.v1") or not task.get("turns"):
+            raise ValueError("expected sandbox_task.v1 tasks with turns")
+        seen.add(task_id)
+    if set(args.task_id) - seen:
+        raise ValueError("unknown task-id")
+    tasks = [task for task in tasks if not args.task_id or task["task_id"] in args.task_id]
+    tasks = tasks[args.offset:]
+    if args.limit:
+        tasks = tasks[:args.limit]
+    if not tasks:
+        raise ValueError("no tasks selected")
+    return Plan(chosen, tasks, tasks_path, args.out.resolve(),
+                args.python or cfg["env"]["eval_python"], args.concurrency,
+                args.per_model_concurrency, args.turn_wait, args.retry_failed, args.dry_run)
+
+
+def load_environment(extra_files: list[Path]) -> dict[str, str]:
+    # Match the runner's dotenv parser; never publish the environment or credentials.
+    from dotenv import dotenv_values
+
+    env = dict(os.environ)
+    for path in [*extra_files, ARENA / ".env", SANDBOX / ".env", ROOT / ".env"]:
+        if path.is_file():
+            for name, value in dotenv_values(path).items():
+                if value:
+                    env.setdefault(name, value)
+    return env
+
+
+def runtime_environment(plan: Plan, env: dict[str, str]) -> dict[str, str]:
+    if any(not model["gateway_model_id"] for model in plan.models):
+        raise ValueError("fill gateway_model_id for every selected model before running")
+    missing = [key for key in ("EVAL_LLM_BASE_URL", "EVAL_LLM_API_KEY", "E2B_API_KEY", "EVAL_IMAGE")
+               if not env.get(key)]
+    if missing:
+        raise ValueError("missing environment variables: " + ", ".join(missing))
+    if not IMAGE_DIGEST.fullmatch(env["EVAL_IMAGE"]):
+        raise ValueError("EVAL_IMAGE must be pinned as registry/image@sha256:<digest>")
+    url = urlsplit(env["EVAL_LLM_BASE_URL"])
+    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query or url.fragment:
+        raise ValueError("EVAL_LLM_BASE_URL must be an HTTP(S) endpoint without credentials or query parameters")
+    child = dict(env, E2B_MODEL_RELAY="1", KEEP_SANDBOX="0", E2B_VALIDATE_API_KEY="false",
+                 OPENCODE_DISABLE_MODELS_FETCH="1", PYTHONUNBUFFERED="1")
+    return child
+
+
+def experiment_manifest(plan: Plan, env: dict[str, str]) -> dict[str, Any]:
+    assets = {}
+    text = plan.tasks_path.read_text(encoding="utf-8")
+    tasks = ([json.loads(line) for line in text.splitlines() if line.strip()]
+             if plan.tasks_path.suffix.lower() == ".jsonl" else json.loads(text))
+    if isinstance(tasks, dict):
+        tasks = [tasks]
+    for task in tasks:
+        for item in task.get("workspace_files", []):
+            raw = item.get("source_path")
+            if not isinstance(raw, str) or Path(raw).is_absolute():
+                raise ValueError("workspace source_path must be relative to the task file")
+            source = (plan.tasks_path.parent / raw).resolve()
+            if not source.is_relative_to(plan.tasks_path.parent):
+                raise ValueError("workspace source_path escapes the task directory")
+            actual = file_sha256(source)
+            if item.get("sha256") and item["sha256"] != actual:
+                raise ValueError("workspace attachment checksum mismatch")
+            assets[raw] = actual
+    code_paths = [Path(__file__).resolve(), RUNNER, SANDBOX / "opencode.json", SANDBOX / "opencode_runtime_config.py",
+                  SANDBOX / "create_eval_sandbox.py", SANDBOX / "e2b_model_relay.py",
+                  SANDBOX / "sandbox_model_relay_server.py"]
+    # Only non-secret settings that affect execution belong in the manifest.
+    settings = {key: env.get(key) for key in (
+        "EVAL_IMAGE", "E2B_TEMPLATE", "AGS_TEMPLATE", "E2B_DOMAIN", "E2B_DEDICATED_LINE",
+        "ALLOW_INTERNET", "REQUIRE_NETWORK_ISOLATION", "E2B_MODEL_RELAY",
+        "E2B_MODEL_RELAY_UPSTREAM_TIMEOUT", "E2B_MODEL_RELAY_POLL_INTERVAL", "E2B_MODEL_RELAY_PORT",
+        "EVAL_OPENCODE_SERVE", "EVAL_OPENCODE_MODEL",
+    )}
+    return {"schema_version": "arena_generation.v1", "tasks_sha256": file_sha256(plan.tasks_path),
+            "attachments_sha256": assets, "code_sha256": {p.name: file_sha256(p) for p in code_paths},
+            "runtime": settings, "turn_wait": plan.turn_wait, "python": plan.python,
+            "retry_policy": "existing run_task_with_timeout_retry; no batch-level automatic retry"}
+
+
+@contextlib.contextmanager
+def output_lock(out: Path):
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / ".generation.lock").open("a") as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("another generator already owns this output directory") from exc
+        yield stream.fileno()
+
+
+def ensure_manifest(path: Path, expected: dict[str, Any]) -> None:
+    if path.exists():
+        if read_json(path) != expected:
+            raise ValueError("generation manifest/configuration changed; use a new --out directory")
+    else:
+        atomic_json(path, expected)
+
+
+def run_process(command: list[str], env: dict[str, str], stop: threading.Event,
+                *, stdout: Any = subprocess.DEVNULL, cwd: Path = ROOT,
+                lock_fd: int | None = None) -> int:
+    with subprocess.Popen(command, env=env, cwd=cwd, stdout=stdout, stderr=subprocess.DEVNULL,
+                          start_new_session=True, pass_fds=(() if lock_fd is None else (lock_fd,))) as process:
+        signalled = False
+        while True:
+            try:
+                return process.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                if stop.is_set() and not signalled:
+                    # SIGINT lets the existing runner execute its sandbox/relay finally block.
+                    process.send_signal(signal.SIGINT)
+                    signalled = True
+
+
+def run_preflight(plan: Plan, env: dict[str, str], stop: threading.Event, log: Path,
+                  lock_fd: int) -> str:
+    code = """import contextlib, io
+import run_task_eval as runner
+import create_eval_sandbox as smoke
+buffer = io.StringIO()
+status = 1
+try:
+    with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+        status = smoke.main()
+finally:
+    print(runner.redact_text(buffer.getvalue()))
+raise SystemExit(status)
+"""
+    preflight_env = dict(env, SMOKE_LEVEL="env", EVAL_LLM_MODEL=plan.models[0]["gateway_model_id"])
+    with log.open("w", encoding="utf-8") as stream:
+        code_value = run_process([plan.python, "-c", code], preflight_env, stop,
+                                 stdout=stream, cwd=SANDBOX, lock_fd=lock_fd)
+    if code_value != 0 and not stop.is_set():
+        raise RuntimeError("network/environment prerequisite failed; inspect the preflight log")
+    return log.read_text(encoding="utf-8")
+
+
+def inspect_attempt(plan: Plan, model: dict[str, Any], task_id: str,
+                    attempt: Path, returncode: int) -> dict[str, Any]:
+    result = {"model": model["name"], "task_id": task_id, "status": "runner_error",
+              "returncode": returncode, "skipped": False, "attempt": str(attempt.relative_to(plan.out))}
+    summaries = list(attempt.glob("batch_summary_*.json"))
+    if len(summaries) != 1:
+        return result
+    try:
+        entries = read_json(summaries[0])
+        if len(entries) != 1 or entries[0].get("task_id") != task_id:
+            return result
+        entry = entries[0]
+        source = Path(entry.get("path") or entry.get("failure_json") or "").resolve()
+        if not source.is_relative_to(attempt) or not source.is_file():
+            return result
+        record = read_json(source)
+        status = record.get("run_status")
+        if status == "redaction_failed":
+            result["status"] = status
+            return result
+        # Before relay startup, the native failure record still says "direct";
+        # no model request has been made at these stages.
+        pre_relay_failure = status == "failed" and record.get("stage") in {
+            "load_llm_config", "create_sandbox", "start_model_relay",
+        }
+        if (status not in ("completed", "failed")
+                or (record.get("task") or {}).get("task_id") != task_id
+                or (record.get("model") or {}).get("model_id") != model["gateway_model_id"]
+                or (record.get("sandbox") or {}).get("image") != os_image(plan)
+                or ((record.get("model_transport") or {}).get("type") != "e2b_control_relay"
+                    and not pre_relay_failure)
+                or not (record.get("redaction") or {}).get("applied")
+                or (status == "completed" and (returncode != 0 or not record.get("turn_logs")))):
+            result["status"] = "invalid_output"
+            return result
+        result.update(status=status, source=str(source.relative_to(plan.out)),
+                      sha256=file_sha256(source), runner_attempts=entry.get("attempts"))
+        return result
+    except (OSError, ValueError, TypeError, AttributeError):
+        result["status"] = "invalid_output"
+        return result
+
+
+def os_image(plan: Plan) -> str:
+    return read_json(plan.out / ".generation" / "manifest.json")["runtime"]["EVAL_IMAGE"]
+
+
+def publish_result(plan: Plan, result: dict[str, Any], result_path: Path) -> None:
+    if result.get("source") and not result.get("path"):
+        stamp = datetime.now(timezone.utc)
+        suffix = "trajectory" if result["status"] == "completed" else "failure"
+        while True:
+            name = result["task_id"] + "__" + stamp.strftime("%Y%m%d_%H%M%S")
+            candidate = plan.out / result["model"] / (name + "." + suffix + ".json")
+            if not candidate.exists():
+                break
+            stamp += timedelta(seconds=1)
+        result["path"] = str(candidate.relative_to(plan.out))
+    # Commit the source checksum and destination before publishing. Resume can
+    # finish an interrupted publication without generating another paid trajectory.
+    atomic_json(result_path, result)
+    verify_publication(plan, result)
+
+
+def verify_publication(plan: Plan, result: dict[str, Any]) -> None:
+    if not result.get("path"):
+        return
+    source = (plan.out / result["source"]).resolve()
+    destination = (plan.out / result["path"]).resolve()
+    if (not source.is_relative_to(plan.out / ".generation" / "attempts")
+            or destination.parent != plan.out / result["model"]):
+        raise ValueError("invalid archived result path")
+    if file_sha256(source) != result["sha256"]:
+        raise ValueError("archived source checksum changed")
+    if destination.exists():
+        if file_sha256(destination) != result["sha256"]:
+            raise ValueError("published result checksum changed")
+    else:
+        # Preserve the runner's contents, including its original artifact paths.
+        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
+            tmp = Path(stream.name)
+            try:
+                stream.write(source.read_bytes())
+                stream.flush()
+                os.fsync(stream.fileno())
+                os.replace(tmp, destination)
+            finally:
+                tmp.unlink(missing_ok=True)
+
+
+def latest_result(plan: Plan, model: dict[str, Any], task_id: str) -> dict[str, Any] | None:
+    directory = plan.out / ".generation" / "attempts" / model["name"] / task_id
+    attempts = sorted(directory.glob("*/request.json"), key=lambda p: read_json(p)["started_ns"])
+    latest = None
+    for request in attempts:
+        path = request.parent / "result.json"
+        if path.exists():
+            result = read_json(path)
+            verify_publication(plan, result)
+        else:
+            # A completed child may outlive an interrupted coordinator.
+            result = inspect_attempt(plan, model, task_id, request.parent, 0)
+            if result["status"] != "runner_error":
+                publish_result(plan, result, path)
+        latest = result
+    return latest
+
+
+def run_job(plan: Plan, model: dict[str, Any], task: dict[str, Any],
+            env: dict[str, str], stop: threading.Event, lock_fd: int) -> dict[str, Any]:
+    task_id = task["task_id"]
+    attempt = plan.out / ".generation" / "attempts" / model["name"] / task_id / uuid.uuid4().hex
+    attempt.mkdir(parents=True)
+    atomic_json(attempt / "request.json", {"model": model["name"], "task_id": task_id,
+                                          "started_ns": time.time_ns()})
+    child_env = dict(env, EVAL_LLM_MODEL=model["gateway_model_id"])
+    command = [plan.python, str(RUNNER), "--tasks", str(plan.tasks_path), "--task-id", task_id,
+               "--out", str(attempt), "--turn-wait", str(plan.turn_wait), "--force"]
+    try:
+        code = run_process(command, child_env, stop, lock_fd=lock_fd)
+        result = inspect_attempt(plan, model, task_id, attempt, code)
+    except OSError:
+        result = {"model": model["name"], "task_id": task_id, "status": "runner_error", "skipped": False}
+    if stop.is_set() and result["status"] not in ("completed", "failed", "redaction_failed"):
+        result["status"] = "interrupted"
+    publish_result(plan, result, attempt / "result.json")
+    return result
+
+
+def execute(plan: Plan, environment: dict[str, str], *,
+            stop: threading.Event | None = None) -> list[dict[str, Any]]:
+    stop = stop if stop is not None else threading.Event()
+    env = runtime_environment(plan, environment)
+    manifest = experiment_manifest(plan, env)
+    with output_lock(plan.out) as lock_fd:
+        state = plan.out / ".generation"
+        # Validate every selected model before launching any cloud work.
+        for model in plan.models:
+            directory = plan.out / model["name"]
+            if not (directory / "generation_manifest.json").exists() and any(directory.glob("*.json")):
+                raise ValueError("unmanaged model output exists; use a new --out directory")
+            expected = dict(model, upstream_base_url=env["EVAL_LLM_BASE_URL"])
+            path = directory / "generation_manifest.json"
+            if path.exists() and read_json(path) != expected:
+                raise ValueError("model manifest/configuration changed; use a new --out directory")
+        ensure_manifest(state / "manifest.json", manifest)
+        for model in plan.models:
+            ensure_manifest(plan.out / model["name"] / "generation_manifest.json",
+                            dict(model, upstream_base_url=env["EVAL_LLM_BASE_URL"]))
+        results = []
+        queues = {model["name"]: deque() for model in plan.models}
+        for task in plan.tasks:
+            for model in plan.models:
+                old = latest_result(plan, model, task["task_id"])
+                if old and old["status"] in TERMINAL and (old["status"] == "completed" or not plan.retry_failed):
+                    results.append(dict(old, skipped=True))
+                else:
+                    queues[model["name"]].append(task)
+        if any(queues.values()) and not stop.is_set():
+            log = state / ("preflight_" + uuid.uuid4().hex + ".log")
+            report = run_preflight(plan, env, stop, log, lock_fd)
+            log.write_text(report, encoding="utf-8")
+            print("Network/environment preflight report: " + str(log), flush=True)
+        active = Counter()
+        with ThreadPoolExecutor(max_workers=plan.concurrency) as pool:
+            pending = {}
+            while pending or (any(queues.values()) and not stop.is_set()):
+                for model in plan.models:
+                    name = model["name"]
+                    while (not stop.is_set() and queues[name] and len(pending) < plan.concurrency
+                           and active[name] < plan.per_model_concurrency):
+                        task = queues[name].popleft()
+                        pending[pool.submit(run_job, plan, model, task, env, stop, lock_fd)] = name
+                        active[name] += 1
+                if not pending:
+                    break
+                finished, _ = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    name = pending.pop(future)
+                    active[name] -= 1
+                    try:
+                        row = future.result()
+                    except BaseException:
+                        stop.set()
+                        raise
+                    results.append(row)
+                    print(f"[{row['status']}] {row['model']} / {row['task_id']}", flush=True)
+        for name, queue in queues.items():
+            results.extend({"model": name, "task_id": task["task_id"], "status": "pending", "skipped": False}
+                           for task in queue)
+        results.sort(key=lambda row: (row["model"], row["task_id"]))
+        summary = state / ("batch_" + uuid.uuid4().hex + ".json")
+        atomic_json(summary, {"results": results, "counts": dict(Counter(r["status"] for r in results)),
+                              "concurrency": plan.concurrency, "per_model_concurrency": plan.per_model_concurrency,
+                              "retry_failed": plan.retry_failed})
+        print("Batch summary: " + str(summary), flush=True)
+        return results
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        plan = build_plan(args)
+        total = len(plan.models) * len(plan.tasks)
+        print(f"Plan: {len(plan.models)} models x {len(plan.tasks)} tasks = {total} jobs")
+        print(f"Concurrency: total={plan.concurrency}, per-model={plan.per_model_concurrency}; relay=on")
+        for model in plan.models:
+            print(f"  {model['name']}: gateway {'configured' if model['gateway_model_id'] else 'NOT CONFIGURED'}")
+        print("Output: " + str(plan.out))
+        if args.dry_run:
+            print("Dry run: no credentials loaded, no output written, no sandbox created.")
+            return 0
+        stop = threading.Event()
+        def interrupt(signum, frame):
+            stop.set()
+        old_handlers = {sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
+        try:
+            rows = execute(plan, load_environment(args.env_file), stop=stop)
+        finally:
+            for sig, handler in old_handlers.items():
+                signal.signal(sig, handler)
+        if stop.is_set():
+            return 130
+        return 0 if all(row["status"] == "completed" for row in rows) else 1
+    except (ValueError, OSError, RuntimeError, ImportError) as exc:
+        # Config/SDK exceptions can contain endpoint credentials. Values are never
+        # printed here; our validation messages contain only field names/reasons.
+        if isinstance(exc, (ValueError, RuntimeError)) and type(exc) in (ValueError, RuntimeError):
+            print("Generation stopped: " + str(exc), file=sys.stderr)
+        else:
+            print("Generation stopped: " + type(exc).__name__ + "; check configuration and interpreter", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
