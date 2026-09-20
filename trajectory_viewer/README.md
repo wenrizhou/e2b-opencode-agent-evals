@@ -23,7 +23,13 @@ python3 server.py --data \
 http://127.0.0.1:8765
 ```
 
-也可以只浏览尚未运行的 `sandbox_task.v1` 题目：
+也可以只浏览尚未运行的 `sandbox_task.v1` 题目，或浏览已经跑完的完整轨迹。
+「题目浏览」只展示一类数据：
+
+- 传入的是完整轨迹（`--data`）：按单条完整轨迹展示 Query、Assistant、工具调用和文件结果；
+- 传入的只有题目（`--tasks`）：只展示 User Query、附件和初始工作区。
+
+如果两种都传了，题目浏览优先用完整轨迹，不会再并排列出「仅题目」。传入两条轨迹时，题目浏览仍然可以逐条打开；轨迹对比页仍要求同一 `task_id` 下至少两条运行。
 
 ```bash
 cd trajectory_viewer
@@ -32,9 +38,7 @@ python3 server.py \
   --port 8765
 ```
 
-同时传入 `--data` 和 `--tasks` 时，可以在“轨迹对比”和“题目浏览”之间切换。题目浏览
-展示 User Query、附件、初始工作区文件和预期产物；由于没有模型运行，不展示 Assistant
-回复、工具调用或文件修改结果。
+同时传入 `--data` 和 `--tasks` 时，可以在“轨迹对比”和“题目浏览”之间切换。
 
 也可以把 JSON/JSONL 文件放入本目录的 `data/`。若该目录为空，`--open`
 会回退到仓库根目录的 `data/10_viewer_samples/`：
@@ -82,6 +86,7 @@ run-b/
 ## 页面能力
 
 - 独立浏览 `sandbox_task.v1` 任务定义，无需模型轨迹；
+- 浏览 `--data` 传入的完整轨迹（Query、Assistant、工具、文件结果）；
 - 按相同 `task_id` 选择两个不同模型运行；
 - 按 `turn.idx` 对齐轮次；
 - User Query 作为共享内容只展示一次，不比较 Query；

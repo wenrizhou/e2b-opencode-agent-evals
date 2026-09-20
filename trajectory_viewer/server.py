@@ -25,7 +25,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 try:
     from .annotation_store import AnnotationError, AnnotationStore, comparison_identity, public_annotation
-    from .comparison import build_comparison, build_task_groups
+    from .browse import TRAJECTORY_SCHEMA, build_browse_items
+    from .comparison import build_comparison, build_run_view, build_task_groups
     from .file_access import FileResolutionError, FileResolver
     from .file_diff import side_by_side_rows
     from .file_preview import extract_text_details, preview_payload
@@ -34,7 +35,8 @@ try:
     from .task_catalog import TaskCatalog, TaskCatalogError
 except ImportError:  # Support ``python3 server.py`` from trajectory_viewer/.
     from annotation_store import AnnotationError, AnnotationStore, comparison_identity, public_annotation
-    from comparison import build_comparison, build_task_groups
+    from browse import TRAJECTORY_SCHEMA, build_browse_items
+    from comparison import build_comparison, build_run_view, build_task_groups
     from file_access import FileResolutionError, FileResolver
     from file_diff import side_by_side_rows
     from file_preview import extract_text_details, preview_payload
@@ -435,6 +437,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
             return self._task_file_preview(query)
         if parsed.path == "/api/task/file/raw":
             return self._task_file_raw(query)
+        if parsed.path == "/api/browse":
+            return self._json(200, self._browse_listing())
+        if parsed.path == "/api/browse/detail":
+            return self._browse_detail(query)
         if parsed.path == "/api/trajectories":
             self.store.refresh_if_changed()
             return self._json(200, self.store.listing())
@@ -530,12 +536,14 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._annotations().refresh()
             except Exception as exc:  # noqa: BLE001
                 return self._json(500, {"ok": False, "error": str(exc)})
+            listing = self._browse_listing()
             return self._json(
                 200,
                 {
                     "ok": True,
                     "trajectory_count": self.store.listing()["meta"]["count"],
                     "task_count": self._tasks().listing()["meta"]["count"],
+                    "browse_count": listing["meta"]["count"],
                 },
             )
         if parsed.path == "/api/annotation/confirm":
@@ -552,6 +560,47 @@ class ViewerHandler(BaseHTTPRequestHandler):
             type(self).task_catalog = TaskCatalog(project_root=ROOT.parent)
         assert self.task_catalog is not None
         return self.task_catalog
+
+    def _browse_listing(self) -> dict[str, Any]:
+        self.store.refresh_if_changed()
+        self._tasks().refresh_if_changed()
+        task_listing = self._tasks().listing()
+        items = build_browse_items(
+            task_items=task_listing["items"],
+            trajectory_entries=self.store.entries(),
+        )
+        task_count = sum(1 for item in items if item.get("kind") == "task")
+        trajectory_count = sum(1 for item in items if item.get("kind") == "trajectory")
+        return {
+            "items": items,
+            "meta": {
+                "count": len(items),
+                "task_count": task_count,
+                "trajectory_count": trajectory_count,
+                "task_sources": task_listing["meta"].get("sources") or [],
+                "trajectory_sources": self.store.listing()["meta"].get("sources") or [],
+                "load_errors": [
+                    *(task_listing["meta"].get("load_errors") or []),
+                    *(self.store.listing()["meta"].get("load_errors") or []),
+                ],
+            },
+        }
+
+    def _browse_detail(self, query: dict[str, list[str]]) -> None:
+        kind = (query.get("kind") or [""])[0].strip() or "task"
+        entry_id = (query.get("id") or [""])[0]
+        if kind == "task":
+            detail = self._tasks().detail(entry_id)
+            if detail is None:
+                return self._json(404, {"error": "task not found"})
+            detail["kind"] = "task"
+            return self._json(200, detail)
+        if kind == "trajectory":
+            bundle = self._bundle(entry_id)
+            if bundle is None or bundle.record.get("schema_version") != TRAJECTORY_SCHEMA:
+                return self._json(404, {"error": "trajectory not found"})
+            return self._json(200, build_run_view(bundle))
+        return self._json(400, {"error": "kind must be task or trajectory"})
 
     def _annotations(self) -> AnnotationStore:
         if self.annotation_store is None:
@@ -989,6 +1038,7 @@ def main() -> int:
     print(f"Trajectory Viewer: {url}")
     print(f"  trajectories={store.listing()['meta']['count']}")
     print(f"  standalone_tasks={task_catalog.listing()['meta']['count']}")
+    print(f"  browse={'trajectories' if store.listing()['meta']['count'] else 'tasks'}")
     if store.data_root is not None:
         print(f"  watching={store.data_root}")
     else:

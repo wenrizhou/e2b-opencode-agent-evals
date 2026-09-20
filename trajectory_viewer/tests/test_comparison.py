@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from trajectory_viewer.comparison import build_comparison
+from trajectory_viewer.comparison import build_comparison, build_run_view
 from trajectory_viewer.run_bundle import RunBundle
 
 
@@ -53,6 +53,18 @@ class ComparisonTest(unittest.TestCase):
         self.assertEqual(turn["changes"]["right"], [{"path": "run-b.txt", "status": "created"}])
         self.assertNotIn("outputs", turn)
         self.assertNotIn("recommended_pairs", turn)
+
+    def test_single_run_view_exposes_query_assistant_and_file_changes(self) -> None:
+        result = build_run_view(make_bundle("run-a", "model-a", "A 的最终回复"))
+
+        self.assertEqual(result["kind"], "trajectory")
+        self.assertEqual(result["task_id"], "same-task")
+        self.assertEqual(result["run"]["model_id"], "model-a")
+        self.assertEqual(result["turns"][0]["user_query"], "共享问题")
+        self.assertEqual(result["turns"][0]["assistant"], "A 的最终回复")
+        self.assertEqual(result["turns"][0]["input_files"], [{"path": "input.txt", "bytes": 5}])
+        self.assertEqual(result["turns"][0]["changes"], [{"path": "run-a.txt", "status": "created"}])
+        self.assertEqual(result["turns"][0]["evidence"]["assistant"], "A 的最终回复")
 
     def test_same_run_cannot_be_compared_with_itself(self) -> None:
         bundle = make_bundle("run-a", "model-a", "reply")

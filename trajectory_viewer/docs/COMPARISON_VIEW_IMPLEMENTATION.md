@@ -129,6 +129,8 @@ Rubric 轮次完全一致时才允许确认。没有显式 Rubric 文件时，�
 ## API
 
 ```text
+GET  /api/browse
+GET  /api/browse/detail?kind=task|trajectory&id=<entry_id>
 GET  /api/comparison-tasks
 GET  /api/comparison?left=<run_id>&right=<run_id>
 GET  /api/annotation-status

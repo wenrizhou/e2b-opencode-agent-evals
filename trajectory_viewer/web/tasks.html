@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>题目浏览</title>
-  <link rel="stylesheet" href="assets/styles.css?v=20260827-tasks1">
+  <link rel="stylesheet" href="assets/styles.css?v=20260904-rubrics1">
 </head>
 <body>
   <div class="app-shell">
@@ -15,16 +15,16 @@
           <a href="index.html">轨迹对比</a>
           <a class="active" href="tasks.html">题目浏览</a>
         </nav>
-        <h1>题目数据</h1>
+        <h1>题目与轨迹</h1>
         <label class="search-box">
           <span aria-hidden="true">⌕</span>
-          <input id="task-search" type="search" placeholder="搜索题目或 Task ID" autocomplete="off">
+          <input id="task-search" type="search" placeholder="搜索题目、轨迹或 Task ID" autocomplete="off">
         </label>
       </div>
-      <div class="sidebar-meta" id="sidebar-meta">正在读取题目…</div>
-      <nav class="task-list" id="task-list" aria-label="题目列表"></nav>
+      <div class="sidebar-meta" id="sidebar-meta">正在读取数据…</div>
+      <nav class="task-list" id="task-list" aria-label="题目与轨迹列表"></nav>
       <div class="sidebar-foot">
-        <span>未运行任务浏览器</span>
+        <span>按传入数据浏览</span>
         <button class="text-button" id="reload-button" type="button">重新读取</button>
       </div>
     </aside>
@@ -34,6 +34,6 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <script type="module" src="js/task-page.js?v=20260827-tasks1"></script>
+  <script type="module" src="js/task-page.js?v=20260904-rubrics1"></script>
 </body>
 </html>

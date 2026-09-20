@@ -183,3 +183,38 @@ def build_comparison(left: RunBundle, right: RunBundle) -> dict[str, Any]:
         "right": _run_payload(right),
         "turns": turns,
     }
+
+
+def build_run_view(bundle: RunBundle) -> dict[str, Any]:
+    """Normalize one trajectory for the browse page's single-run view."""
+
+    turn_ids = sorted(
+        {int(item.get("idx") or 0) for item in bundle.turns + bundle.turn_logs if item.get("idx")}
+    )
+    turns: list[dict[str, Any]] = []
+    for idx in turn_ids:
+        turn = bundle.turn(idx)
+        log = bundle.turn_log(idx)
+        evidence = _turn_evidence(bundle, idx)
+        turns.append(
+            {
+                "idx": idx,
+                "user_query": str(turn.get("user_message") or log.get("user_message") or ""),
+                "user_message": str(turn.get("user_message") or log.get("user_message") or ""),
+                "attachments": [str(path) for path in as_list(turn.get("attachments"))],
+                "input_files": _input_files(bundle, idx),
+                "assistant": _assistant_reply(log),
+                "changes": _change_rows(log),
+                "evidence": evidence,
+            }
+        )
+
+    return {
+        "kind": "trajectory",
+        "task_id": bundle.task_id,
+        "title": str(bundle.summary.get("title") or bundle.task_id),
+        "run": _run_payload(bundle),
+        "turns": turns,
+        "workspace_files": as_list(bundle.task.get("workspace_files")),
+        "expected_artifacts": as_list(bundle.task.get("expected_artifacts")),
+    }

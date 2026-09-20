@@ -34,6 +34,41 @@ class TaskCatalogTest(unittest.TestCase):
         self.assertEqual(listing["items"][0]["first_user_message"], "完成任务")
         self.assertEqual(detail["run_status"], "not_run")
         self.assertEqual(detail["expected_artifacts"], ["result.txt"])
+        self.assertIsNone(detail["rubrics"])
+
+    def test_detail_exposes_embedded_rubrics(self) -> None:
+        rubrics = {
+            "schema_version": "turn_rubrics.v1",
+            "turns": [{
+                "turn_index": 1,
+                "checkpoints": [{
+                    "id": "task-one.t1.rubric_1",
+                    "dimension": "task_fulfillment",
+                    "question": "是否完成任务？",
+                    "yes_when": "完成。",
+                    "no_when": "未完成。",
+                    "unknown_when": "缺少回复。",
+                }],
+            }],
+        }
+        record = {
+            "schema_version": "sandbox_task.v1",
+            "task_id": "task-one",
+            "workspace_files": [],
+            "turns": [{"idx": 1, "user_message": "完成任务", "attachments": []}],
+            "expected_artifacts": [],
+            "rubrics": rubrics,
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            path = root / "tasks.json"
+            path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            catalog = TaskCatalog([path], project_root=root)
+            entry_id = catalog.listing()["items"][0]["id"]
+
+            detail = catalog.detail(entry_id)
+
+        self.assertEqual(detail["rubrics"], rubrics)
 
     def test_resolves_declared_task_asset_and_checks_hash(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

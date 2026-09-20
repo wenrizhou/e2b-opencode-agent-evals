@@ -185,12 +185,14 @@ class TaskCatalog:
         entry = self.get(entry_id)
         if entry is None:
             return None
+        rubrics = entry.record.get("rubrics")
         return {
             **self._summary(entry),
             "schema_version": entry.record.get("schema_version"),
             "turns": _as_list(entry.record.get("turns")),
             "workspace_files": _as_list(entry.record.get("workspace_files")),
             "expected_artifacts": _as_list(entry.record.get("expected_artifacts")),
+            "rubrics": rubrics if isinstance(rubrics, dict) else None,
             "run_status": "not_run",
         }
 
