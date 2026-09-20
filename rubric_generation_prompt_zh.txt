@@ -20,8 +20,6 @@
 
 4. 如果生成 user_experience 检查项，不得只是重复“是否完成任务”，而应描述直接影响用户实际感受、使用成本或交互体验的具体因素。
 
-5. 不要为了凑满固定条数而注水。简单轮次宁少勿滥。
-
 # Guidelines
 
 ## 1. 核心准则（Core Principles）
@@ -471,11 +469,7 @@ dimension 只能使用以下枚举值：
 
 # Output Format
 
-只输出一个 JSON 对象，不要包含 Markdown 或额外解释。
-
-你的重点是写出每轮可判定的检查项内容。id、schema 元数据、user_message 和 attachments 可以由收集脚本事后补齐，不必为了格式完美而牺牲内容。
-
-推荐结构：
+只输出一个合法 JSON 对象，不要包含 Markdown、代码块或额外解释。结构如下：
 
 {
   "turns": [
@@ -484,30 +478,12 @@ dimension 只能使用以下枚举值：
       "checkpoints": [
         {
           "dimension": "task_fulfillment",
-          "question": "针对当前轮核心任务提出的具体检查问题？",
-          "yes_when": "满足什么具体条件时，可以判断该要求已经完成。",
-          "no_when": "出现什么具体情况时，可以判断该要求没有完成。",
-          "unknown_when": "缺少什么必要证据时，无法判断。"
+          "question": "具体检查问题",
+          "yes_when": "通过条件",
+          "no_when": "失败条件",
+          "unknown_when": "无法判断的条件"
         }
       ]
     }
   ]
 }
-
-注意：
-
-- 这是内容模板，不是必须逐字段复制的硬格式。schema_version、generated_by、review_status、user_message、attachments、id、review_flags 都可以省略。
-
-- 如果填写 id，任意本轮内不重复的字符串即可，不必使用 {task_id}.t{turn_index}.rubric_{序号}。
-
-- question、yes_when、no_when 和 unknown_when 必须结合具体任务改写，不得照抄上述通用示例。
-
-- turn_index 尽量与输入 idx 一致；如果遗漏或编号不整齐，收集脚本会按顺序对齐到输入轮次。
-
-- 每个有效轮次至少 1 条带 question 的 checkpoint。复杂轮次通常 3-5 条，简单或开放轮次 1-2 条即可。不要注水，也不要为凑条数复制通用示例。
-
-- 每个有效轮次尽量包含一条 dimension 为 task_fulfillment 的检查项。
-
-- 空白轮次的 checkpoints 使用空数组。
-
-- user_experience 为可选维度，不要求每轮出现。输出示例中的其他维度仅用于展示字段，不代表每一轮都必须生成。
