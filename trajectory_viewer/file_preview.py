@@ -112,7 +112,17 @@ def _format_warning(extension: str) -> str:
 
 def _docx_text(data: bytes) -> str:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        root = ElementTree.fromstring(archive.read("word/document.xml"))
+        document_name = next(
+            (
+                name
+                for name in archive.namelist()
+                if name.replace("\\", "/") == "word/document.xml"
+            ),
+            None,
+        )
+        if document_name is None:
+            raise KeyError("word/document.xml")
+        root = ElementTree.fromstring(archive.read(document_name))
     namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     lines: list[str] = []
     for paragraph in root.iter(namespace + "p"):

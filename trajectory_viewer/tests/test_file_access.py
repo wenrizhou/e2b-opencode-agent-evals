@@ -159,6 +159,20 @@ class FileAccessTest(unittest.TestCase):
         self.assertIn("Valid Excel", xlsx_payload["text"])
         self.assertIsNone(xlsx_payload["format_warning"])
 
+    def test_docx_with_backslash_archive_paths_is_extracted(self) -> None:
+        docx = zip_bytes({
+            "word\\document.xml": (
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                "<w:body><w:p><w:r><w:t>兼容 Word</w:t></w:r></w:p></w:body></w:document>"
+            ),
+        })
+
+        payload = preview_payload("nonstandard.docx", docx)
+
+        self.assertEqual(payload["kind"], "text")
+        self.assertEqual(payload["text"], "兼容 Word")
+        self.assertIsNone(payload["format_warning"])
+
     def test_recognized_binary_signatures_are_not_forced_to_text(self) -> None:
         png = preview_payload("image.png", b"\x89PNG\r\n\x1a\n\x00binary")
         pdf = preview_payload("document.pdf", b"%PDF-1.7\nbinary")
