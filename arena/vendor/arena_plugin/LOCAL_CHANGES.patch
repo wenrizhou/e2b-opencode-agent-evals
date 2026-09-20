@@ -1,0 +1,390 @@
+diff --git a/arena_plugin/core/question_assignment.py b/arena_plugin/core/question_assignment.py
+index cd13954..efafbdb 100644
+--- a/arena_plugin/core/question_assignment.py
++++ b/arena_plugin/core/question_assignment.py
+@@ -4,7 +4,7 @@ from __future__ import annotations
+ 
+ import json
+ import random
+-from collections import defaultdict
++from collections import Counter, defaultdict
+ from dataclasses import dataclass
+ from pathlib import Path
+ from typing import Any, Literal
+@@ -106,12 +106,15 @@ def assign_questions_to_pairs(
+     *,
+     rng: random.Random | None = None,
+     tag_level: QuestionTagLevel = "auto",
++    pair_question_counts: dict[tuple[str, str], Counter[str]] | None = None,
+ ) -> list[AssignedQuestionPair]:
+     """
+     Assign one question per scheduled pair, balancing use across question tags.
+ 
+-    A question is used at most once in a batch when enough questions are
+-    available; if the requested batch is larger than the bank, reuse is allowed.
++    For each unordered model pair, unseen questions are preferred across the
++    whole session. Reuse is allowed only after that pair has exhausted the bank.
++    A question is also used at most once in a batch when enough questions are
++    available.
+     """
+     if not pairs:
+         return []
+@@ -123,20 +126,33 @@ def assign_questions_to_pairs(
+     for q in questions:
+         grouped[q.tag_for_level(tag_level)].append(q)
+ 
++    pair_question_counts = pair_question_counts or {}
+     used_question_ids: set[str] = set()
+     tag_counts: dict[tuple[str, str], int] = defaultdict(int)
+     assigned: list[AssignedQuestionPair] = []
+ 
+     for _pair in pairs:
++        pair_key = tuple(sorted((_pair.model_a, _pair.model_b)))
++        historical_counts = pair_question_counts.setdefault(pair_key, Counter())
+         available_groups = [
+             key
+             for key, items in grouped.items()
+-            if any(q.question_id not in used_question_ids for q in items)
++            if any(
++                q.question_id not in used_question_ids
++                and historical_counts[q.question_id] == 0
++                for q in items
++            )
+         ]
+         reused = False
+         if not available_groups:
+-            available_groups = list(grouped.keys())
++            available_groups = [
++                key
++                for key, items in grouped.items()
++                if any(q.question_id not in used_question_ids for q in items)
++            ]
+             reused = True
++        if not available_groups:
++            available_groups = list(grouped.keys())
+ 
+         min_count = min(tag_counts[key] for key in available_groups)
+         candidate_groups = [
+@@ -144,12 +160,34 @@ def assign_questions_to_pairs(
+         ]
+         chosen_group = rng.choice(sorted(candidate_groups))
+         unused_items = [
+-            q for q in grouped[chosen_group] if q.question_id not in used_question_ids
++            q
++            for q in grouped[chosen_group]
++            if q.question_id not in used_question_ids
++            and historical_counts[q.question_id] == 0
+         ]
+-        candidate_items = unused_items if unused_items else grouped[chosen_group]
+-        question = rng.choice(candidate_items)
++        if unused_items:
++            question = rng.choice(unused_items)
++        else:
++            candidate_items = [
++                q for q in grouped[chosen_group] if q.question_id not in used_question_ids
++            ]
++            if candidate_items:
++                min_seen = min(historical_counts[q.question_id] for q in candidate_items)
++                least_seen = [
++                    q for q in candidate_items if historical_counts[q.question_id] == min_seen
++                ]
++                question = rng.choice(least_seen)
++            else:
++                min_seen = min(historical_counts[q.question_id] for q in grouped[chosen_group])
++                least_seen = [
++                    q
++                    for q in grouped[chosen_group]
++                    if historical_counts[q.question_id] == min_seen
++                ]
++                question = rng.choice(least_seen)
+ 
+         used_question_ids.add(question.question_id)
++        historical_counts[question.question_id] += 1
+         tag_counts[chosen_group] += 1
+         effective_level, _ = chosen_group
+         reason = f"balanced_by_{effective_level}"
+diff --git a/arena_plugin/engine.py b/arena_plugin/engine.py
+index da82162..d50b4aa 100644
+--- a/arena_plugin/engine.py
++++ b/arena_plugin/engine.py
+@@ -217,6 +217,28 @@ def _stored_battles_to_records(rows: Sequence[StoredBattle]) -> list[BattleRecor
+     return out
+ 
+ 
++def _question_id_from_battle_raw(raw: Mapping[str, Any]) -> str | None:
++    for obj in (raw.get("result_row"), raw.get("scheduled_pair"), raw):
++        if isinstance(obj, Mapping):
++            qid = obj.get("question_id")
++            if qid not in (None, ""):
++                return str(qid)
++    return None
++
++
++def _pair_question_counts_from_battles(
++    rows: Sequence[StoredBattle],
++) -> dict[tuple[str, str], Counter[str]]:
++    counts: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
++    for row in rows:
++        qid = _question_id_from_battle_raw(row.raw or {})
++        if qid is None:
++            continue
++        pair_key = tuple(sorted((str(row.model_a), str(row.model_b))))
++        counts[pair_key][qid] += 1
++    return counts
++
++
+ def _question_records_from_payload(
+     payload: Sequence[Mapping[str, Any]],
+ ) -> list[QuestionRecord]:
+@@ -449,7 +471,11 @@ class ArenaEngine:
+             if not qrecords:
+                 raise SessionStateError("no usable question rows in payload")
+             assigned = assign_questions_to_pairs(
+-                scheduled, qrecords, rng=rng, tag_level=question_tag_level
++                scheduled,
++                qrecords,
++                rng=rng,
++                tag_level=question_tag_level,
++                pair_question_counts=_pair_question_counts_from_battles(battles),
+             )
+             assigned_dicts = [item.to_json_dict() for item in assigned]
+             # ``assign_questions_to_pairs`` preserves the order of ``scheduled``,
+diff --git a/arena_plugin/core/scheduler.py b/arena_plugin/core/scheduler.py
+index 7ae0020..6e86d20 100644
+--- a/arena_plugin/core/scheduler.py
++++ b/arena_plugin/core/scheduler.py
+@@ -25,26 +25,48 @@ class MixCoefficients:
+     beta: float
+     gamma: float
+     delta: float
++    multiplicative_closeness: bool = False
++    exploration_floor: float = 0.0
+ 
+-    def to_json_dict(self) -> dict[str, float]:
++    def to_json_dict(self) -> dict[str, float | bool]:
+         return {
+             "alpha": self.alpha,
+             "beta": self.beta,
+             "gamma": self.gamma,
+             "delta": self.delta,
++            "multiplicative_closeness": self.multiplicative_closeness,
++            "exploration_floor": self.exploration_floor,
+         }
+ 
+ 
+ DEFAULT_MIX_BY_PHASE: dict[Phase, MixCoefficients] = {
++    # 冷启动要的是广覆盖：新模型分数还没定位，先跟各个分段都打一点。这里保持加法。
+     Phase.cold_start: MixCoefficients(alpha=0.55, beta=0.15, gamma=0.20, delta=0.35),
+-    Phase.convergence: MixCoefficients(alpha=0.10, beta=0.60, gamma=0.30, delta=0.00),
++    # 收敛期和加模型期的目标都是"把相邻名次分开"，走乘性闸门。
++    Phase.convergence: MixCoefficients(
++        alpha=0.10,
++        beta=0.60,
++        gamma=0.30,
++        delta=0.00,
++        multiplicative_closeness=True,
++        exploration_floor=0.02,
++    ),
++    # 原为 beta=0.30 / gamma=0.35，即 uncertainty 比 closeness 还重。榜单成熟后各模型
++    # CI 挤在一起，uncertainty 近似常数，在加法里只抬高所有 pair 的地板、把 closeness
++    # 摊薄。现在 closeness 主导且转为乘性。
+     Phase.new_model_boost: MixCoefficients(
+-        alpha=0.15, beta=0.30, gamma=0.35, delta=0.50
++        alpha=0.10,
++        beta=0.60,
++        gamma=0.20,
++        delta=0.40,
++        multiplicative_closeness=True,
++        exploration_floor=0.02,
+     ),
+ }
+ 
+ DEFAULT_BATCH_SIZE = 32
+-DEFAULT_COLD_START_EXPOSURE_THRESHOLD = 850
++# 120：打出可用分数后切到 closeness。850 会把整轮加模型锁在均摊覆盖里。
++DEFAULT_COLD_START_EXPOSURE_THRESHOLD = 120
+ DEFAULT_DEDUP_RECENT_BATTLES = 30
+ DEFAULT_TAU = 60.0
+ 
+@@ -69,6 +91,9 @@ class ScheduleConfig:
+     dedup_recent_battles: int = DEFAULT_DEDUP_RECENT_BATTLES
+     max_sample_attempts: int = 5000
+     mix_overrides: dict[Phase, MixCoefficients] | None = None
++    # 上游没有这个开关：A/B 位就是模型名的字典序，导致裁判的位置偏好被固定分配给
++    # 名字靠前的一方。详见 ``ArenaState.orient``。关掉即回到上游行为。
++    balance_slots: bool = True
+ 
+ 
+ @dataclass
+@@ -107,10 +132,21 @@ def closeness(r_i: float, r_j: float, tau: float) -> float:
+     return math.exp(-abs(r_i - r_j) / tau)
+ 
+ 
+-def uncertainty(w_i: float, w_j: float, w_max: float) -> float:
+-    if w_max <= 0:
++def uncertainty(w_i: float, w_j: float, w_max: float, w_min: float = 0.0) -> float:
++    """双方 CI 宽度的相对值，按 ``[w_min, w_max]`` 线性拉伸到 ``[0, 1]``。
++
++    只除以 ``w_max``（``w_min=0``，旧行为）在冷启动阶段没问题：那时有的模型一场没打、
++    CI 极宽，有的已经很窄，比值本身就有区分度。但榜单成熟后所有模型的 CI 会挤到一个
++    窄区间（实测 18–34），此时这一项对每个 pair 都是 0.7~0.95，**近似常数**。加权和里
++    的常数项不改变任何 pair 的相对优势，只是把所有权重一起抬高——而权重是拿去做
++    ``rng.choices`` 归一化采样的，抬高地板等于把分布往均匀推，closeness 再大也被摊薄。
++
++    减掉候选池里的最小值之后，这一项才真正表达"这一对比别人更需要多打"。
++    """
++    if w_max <= w_min:
+         return 0.0
+-    return ((w_i + w_j) / 2.0) / w_max
++    avg = (w_i + w_j) / 2.0
++    return min(1.0, max(0.0, (avg - w_min) / (w_max - w_min)))
+ 
+ 
+ def pair_weight(
+@@ -124,17 +160,35 @@ def pair_weight(
+     new_boost: bool,
+     mix: MixCoefficients,
+     tau: float,
++    w_ci_min: float = 0.0,
+ ) -> tuple[float, dict[str, float]]:
+     cov = coverage(n_ij)
+     clo = closeness(r_i, r_j, tau)
+-    unc = uncertainty(w_ci_i, w_ci_j, w_ci_max)
++    unc = uncertainty(w_ci_i, w_ci_j, w_ci_max, w_ci_min)
+     nb = 1.0 if new_boost else 0.0
+-    w = (
+-        mix.alpha * cov
+-        + mix.beta * clo
+-        + mix.gamma * unc
+-        + mix.delta * nb
+-    )
++    if mix.multiplicative_closeness:
++        # closeness 作为乘性闸门，而不是加权和里的一项。
++        #
++        # 加法形式下，coverage / uncertainty 这些与"分差"无关的项会构成一个权重地板：
++        # 分差 200 分的 pair 实测 w≈0.176，其中 closeness 只贡献 0.022（13%）。而权重是
++        # 拿去做归一化采样的，地板越高分布越接近均匀——于是分差 400 分的组合和相邻名次
++        # 拿到的场次是同一量级，实测 44% 的预算打在 200+ 分差上。这类对战的结果几乎必然，
++        # 对分开相邻名次没有信息量。
++        #
++        # 乘上去之后，"值不值得打"（分差）和"打了收益多大"（场次少 / CI 宽 / 新模型）
++        # 分成两层：远距离 pair 无论 coverage 多高都会被 clo 压下去。
++        # exploration_floor 留一条均匀底噪，保证长程 pair 不会彻底断供——BT 的分数尺度
++        # 需要跨分段的比较来锚定，全打相邻名次会让长程分差靠链式传递累积噪声。
++        w = mix.exploration_floor + clo * (
++            mix.beta + mix.alpha * cov + mix.gamma * unc + mix.delta * nb
++        )
++    else:
++        w = (
++            mix.alpha * cov
++            + mix.beta * clo
++            + mix.gamma * unc
++            + mix.delta * nb
++        )
+     comp = {
+         "coverage": cov,
+         "closeness": clo,
+@@ -201,6 +255,10 @@ def schedule_next_batch(
+     mix = mix_for_phase(config.phase, config.mix_overrides)
+     snap = provider.snapshot(active)
+     w_max = snap.max_ci_width()
++    # uncertainty 要按候选池的实际跨度归一化，否则 CI 挤在一起时它退化成常数。
++    # 用模型级最小值（而不是 pair 平均的最小值）当下界：pair 平均本身已经是两个模型的
++    # 均值，再拿平均值的极差归一会把区分度放大到失真。
++    w_min = min(snap.ci_widths.values()) if snap.ci_widths else 0.0
+ 
+     all_pairs = _all_candidate_pairs(active)
+ 
+@@ -246,6 +304,7 @@ def schedule_next_batch(
+                 w_ci_i=w_i,
+                 w_ci_j=w_j,
+                 w_ci_max=w_max,
++                w_ci_min=w_min,
+                 new_boost=new_b,
+                 mix=mix,
+                 tau=config.tau,
+@@ -298,6 +357,13 @@ def schedule_next_batch(
+         exposure_a_before = state.models[a].exposure
+         exposure_b_before = state.models[b].exposure
+ 
++        if config.balance_slots:
++            # 这一步只定"谁站 A 位"，不改选中的是哪一对：权重的三个分量
++            # （coverage / closeness / uncertainty）都是对称的，朝向不影响采样。
++            a, b = state.orient(a, b, rng)
++            exposure_a_before = state.models[a].exposure
++            exposure_b_before = state.models[b].exposure
++
+         if maxlen > 0:
+             recent.append(a)
+             recent.append(b)
+diff --git a/arena_plugin/core/state.py b/arena_plugin/core/state.py
+index a8ea76a..eea470d 100644
+--- a/arena_plugin/core/state.py
++++ b/arena_plugin/core/state.py
+@@ -4,6 +4,7 @@ from __future__ import annotations
+ 
+ from dataclasses import dataclass, field
+ from enum import Enum
++from random import Random
+ from typing import Iterable
+ 
+ from arena_plugin.core.data import BattleRecord
+@@ -41,6 +42,8 @@ class ArenaState:
+ 
+     models: dict[str, ModelState] = field(default_factory=dict)
+     pair_battles: dict[tuple[str, str], int] = field(default_factory=dict)
++    # 每对模型里"字典序在前的那个站 A 位"的场次。用来把 A/B 位配平回 50/50。
++    pair_a_first: dict[tuple[str, str], int] = field(default_factory=dict)
+ 
+     @classmethod
+     def from_battles(
+@@ -64,11 +67,13 @@ class ArenaState:
+         return self.models[name]
+ 
+     def apply_battle(self, model_a: str, model_b: str) -> None:
+-        """Increment exposure (per side) and pair battle count."""
++        """Increment exposure (per side), pair battle count and A/B slot count."""
+         for m in (model_a, model_b):
+             self.ensure_model(m).inc_exposure(1)
+         pk = pair_key(model_a, model_b)
+         self.pair_battles[pk] = self.pair_battles.get(pk, 0) + 1
++        if model_a == pk[0]:
++            self.pair_a_first[pk] = self.pair_a_first.get(pk, 0) + 1
+         for m in (model_a, model_b):
+             self.ensure_model(m).inc_battles(1)
+ 
+@@ -79,3 +84,34 @@ class ArenaState:
+ 
+     def pair_count(self, a: str, b: str) -> int:
+         return self.pair_battles.get(pair_key(a, b), 0)
++
++    def slot_counts(self, a: str, b: str) -> tuple[int, int]:
++        """这一对历史上 ``(字典序在前者站 A 位, 站 B 位)`` 各多少场。"""
++        pk = pair_key(a, b)
++        total = self.pair_battles.get(pk, 0)
++        first = self.pair_a_first.get(pk, 0)
++        return first, total - first
++
++    def orient(self, a: str, b: str, rng: Random | None = None) -> tuple[str, str]:
++        """决定这一场谁站 A 位，往 50/50 收敛。
++
++        ``active_models()`` 返回的是 ``sorted()`` 的结果，而 ``_all_candidate_pairs``
++        取 ``active[i], active[j]``（i<j），所以在上游实现里 A/B 位**完全等于模型名的
++        字典序**，从来没有随机化过。这不是小事：裁判对 A 位有约 +5.7pp 的系统性偏好
++        （本仓库两次受控实验分别测得 55.6% / 55.7%），而 Python 的字符串排序把大写字母
++        全排在小写之前——于是 ``MiniCPM5-*`` / ``Qwen3*`` 这类自训模型对上
++        ``claude-*`` / ``glm-*`` / ``gpt-*`` / ``kimi-*`` 时永远站 A 位，白拿位置红利，
++        自训模型和前沿模型的真实差距被系统性低估。
++
++        这里按历史缺口决定朝向（少的那边补），持平时用 rng 掷硬币。所以它不只是
++        "以后不再累积偏差"，还会主动把已经偏掉的对慢慢拉回来。
++        """
++        first, second = self.slot_counts(a, b)
++        pk = pair_key(a, b)
++        if first < second:
++            left, right = pk[0], pk[1]
++        elif first > second:
++            left, right = pk[1], pk[0]
++        else:
++            left, right = (pk[0], pk[1]) if (rng or Random()).random() < 0.5 else (pk[1], pk[0])
++        return left, right

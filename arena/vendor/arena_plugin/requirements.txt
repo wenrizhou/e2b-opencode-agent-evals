@@ -1,0 +1,8 @@
+fastapi>=0.110
+uvicorn[standard]>=0.27
+pydantic>=2.5
+arena-rank>=0.1.1
+numpy>=1.26
+pandas>=2.0
+pymysql>=1.1
+python-dotenv>=1.0

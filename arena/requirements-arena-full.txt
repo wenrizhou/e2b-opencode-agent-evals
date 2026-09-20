@@ -1,0 +1,73 @@
+# e2b-arena 环境依赖（完整集，45 个包）
+#
+# 与精简集 requirements-arena.txt 的唯一区别：老老实实按 arena-rank 声明的
+# metadata 把 datasets 整条链装上（30 个包 / 约 196MB）。
+# datasets 在 arena_rank 源码里一次都没被 import —— 装它只为「与 tigan 源环境
+# 逐包一致」，功能上没有任何收益。网络受限时优先用精简集。
+#
+#   PIP=/opt/conda/envs/e2b-arena/bin/pip
+#   IDX="-i https://mirrors.cloud.tencent.com/pypi/simple --extra-index-url https://mirrors.ustc.edu.cn/pypi/simple"
+#   $PIP install $IDX -r requirements-arena-full.txt
+
+# ============ 第一层：BT 拟合核心（= 精简集 15 个）============
+arena-rank==0.1.1
+jax==0.8.1
+jaxlib==0.8.1
+jaxtyping==0.3.9
+optax==0.2.8
+numpy==2.3.3
+pandas==3.0.3
+scipy==1.17.1
+ml_dtypes==0.5.4
+opt_einsum==3.4.0
+absl-py==2.4.0
+wadler-lindig==0.1.7
+python-dateutil==2.9.0.post0
+six==1.17.0
+pymysql==1.2.0
+
+# ============ 第二层：datasets 链（30 个，可全部省略）============
+datasets==4.8.5
+pyarrow==24.0.0                 # 155MB，本集最大的一块
+dill==0.4.1
+multiprocess==0.70.19
+xxhash==3.7.0
+filelock==3.29.0
+fsspec==2026.2.0
+packaging==26.2
+pyyaml==6.0.3
+tqdm==4.67.3
+typing-extensions==4.15.0
+huggingface-hub==1.15.0
+hf-xet==1.5.0
+requests==2.34.2
+urllib3==2.7.0
+certifi==2026.4.22
+charset-normalizer==3.4.7
+idna==3.15
+httpx==0.28.1
+httpcore==1.0.9
+h11==0.16.0
+anyio==4.13.0
+sniffio==1.3.1
+aiohttp==3.13.5
+aiohappyeyeballs==2.6.1
+aiosignal==1.4.0
+frozenlist==1.8.0
+multidict==6.7.1
+propcache==0.5.2
+yarl==1.23.0
+attrs==26.1.0
+
+# ============ 不需要装的（说明，勿取消注释）============
+# fastapi / uvicorn[standard]
+#   vendor/arena_plugin/requirements.txt 里有，但只有 api.py / server.py 用。
+#   tigan 自己的 venv 里这两个包压根没装 —— 它从来不起 HTTP 服务，只 import
+#   ArenaEngine。我们也一样，所以不装。
+# pydantic / python-dotenv
+#   同理，只被 schemas.py / api.py 用，engine 路径不碰。
+# openai / jiter / distro
+#   tigan venv 里有，是它调裁判用的 SDK。我们的裁判客户端自己写，
+#   要不要用 openai SDK 由 run_arena.py 决定，不属于 BT 环境。
+# typer / rich / click / shellingham / markdown-it-py / mdurl / pygments
+#   huggingface_hub 1.x 的 `hf` 命令行才需要，纯库调用用不上。

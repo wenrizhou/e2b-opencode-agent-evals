@@ -1,0 +1,44 @@
+# e2b-arena 环境依赖（精简集，15 个包）
+#
+# 这是「跑通 BT 拟合 + 调度」真正需要的最小集合，版本逐包对齐
+# /user/guojianfeng/venvs/sglang_minicpm5_arena（tigan 文本体感榜的运行环境）。
+#
+# 关键：arena-rank 的 metadata 声明依赖 datasets，但其源码只 import
+#       jax / jaxtyping / optax / pandas，"datasets" 只出现在 3 处 docstring 里。
+#       所以 arena-rank 必须用 --no-deps 装，能砍掉 30 个包、约 196MB
+#       （其中 pyarrow 一个就 155MB）。
+#
+# 安装（注意 arena-rank 单独一行、带 --no-deps）：
+#
+#   PIP=/opt/conda/envs/e2b-arena/bin/pip
+#   IDX="-i https://mirrors.cloud.tencent.com/pypi/simple --extra-index-url https://mirrors.ustc.edu.cn/pypi/simple"
+#   $PIP install $IDX -r requirements-arena.txt
+#   $PIP install $IDX --no-deps "arena-rank==0.1.1"
+#
+# 实测网络：阿里云（/etc/pip.conf 默认）/ 华为云 / bfsu / files.pythonhosted.org
+#           的 TLS 全部被掐断；只有 mirrors.cloud.tencent.com 和
+#           mirrors.ustc.edu.cn 可达。
+
+# --- BT 拟合核心（arena_rank 的真实 import）---
+jax==0.8.1                      # arena-rank 硬钉死这个版本
+jaxlib==0.8.1
+jaxtyping==0.3.9
+optax==0.2.8
+numpy==2.3.3                    # arena-rank 硬钉死这个版本
+pandas==3.0.3
+
+# --- 上面几个的传递依赖（编译型，需匹配 py3.11 + linux-x86_64）---
+scipy==1.17.1                   # jax / jaxlib
+ml_dtypes==0.5.4                # jax / jaxlib
+opt_einsum==3.4.0               # jax
+absl-py==2.4.0                  # optax
+wadler-lindig==0.1.7            # jaxtyping
+python-dateutil==2.9.0.post0    # pandas
+six==1.17.0                     # python-dateutil
+
+# --- arena_plugin/__init__.py 的 import 链要求 ---
+pymysql==1.2.0                  # mysql_store.py；即便只用 SQLiteStore 也必须装，
+                                # 因为 __init__.py 顶层就 import 了 mysql_store
+
+# arena-rank 用 --no-deps 单独装，见文件头
+# arena-rank==0.1.1

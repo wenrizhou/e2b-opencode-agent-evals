@@ -1,0 +1,15 @@
+version: "3.8"
+
+services:
+  arena-plugin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: arena-plugin
+    ports:
+      - "8000:8000"
+    environment:
+      TZ: Asia/Shanghai
+    env_file:
+      - .env
+    restart: unless-stopped
