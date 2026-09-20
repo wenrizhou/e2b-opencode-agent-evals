@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import subprocess
 import sys
@@ -35,7 +36,7 @@ PATTERNS = {
         rb"client[_-]?secret|password"
         rb")"
         rb"[\"']?[ \t]*[=:][ \t]*[\"']?"
-        rb"(?P<value>[^\r\n\s\"',;]{8,})"
+        rb"(?P<value>[^\r\n\s\"',;`]{8,})"
     ),
 }
 
@@ -51,6 +52,7 @@ PLACEHOLDER_MARKERS = (
     b"offline-check",
     b"replace-me",
     b"changeme",
+    b"change-me",
     b"your-",
     b"your_",
     b"your-key",
@@ -101,15 +103,39 @@ def is_test_file(path: str) -> bool:
     return name.startswith("test_") or name.endswith("_test.py")
 
 
-def is_safe_reference(path: str, match: re.Match[bytes]) -> bool:
+def python_reference_offsets(content: bytes) -> set[int]:
+    try:
+        tree = ast.parse(content.decode("utf-8"))
+    except (SyntaxError, UnicodeError, ValueError, RecursionError):
+        return set()
+    line_starts = [0]
+    for line in content.splitlines(keepends=True):
+        line_starts.append(line_starts[-1] + len(line))
+    # AST column offsets use UTF-8 bytes, as do the credential regex matches.
+    return {
+        line_starts[node.lineno - 1] + node.col_offset
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Name, ast.Attribute, ast.Call, ast.Subscript))
+    }
+
+
+def is_safe_reference(
+    path: str, match: re.Match[bytes], reference_offsets: set[int] | None = None
+) -> bool:
     value = match.groupdict().get("value") or match.group(0)
     lowered = value.strip().lower()
     if any(marker in lowered for marker in PLACEHOLDER_MARKERS):
         return True
-    if lowered.startswith(CODE_REFERENCE_PREFIXES):
-        return True
-    if path.endswith((".py", ".md")) and PYTHON_REFERENCE_RE.fullmatch(value.strip()):
-        return True
+    if "value" in match.groupdict():
+        if path.endswith(".py"):
+            if reference_offsets is None:
+                reference_offsets = python_reference_offsets(match.string)
+            if match.start("value") in reference_offsets:
+                return True
+        elif lowered.startswith(CODE_REFERENCE_PREFIXES):
+            return True
+        elif path.endswith(".md") and PYTHON_REFERENCE_RE.fullmatch(value.strip()):
+            return True
     if is_test_file(path) and any(marker in lowered for marker in TEST_FIXTURE_MARKERS):
         return True
     return False
@@ -129,9 +155,10 @@ def main() -> int:
             oversized.append(path)
             continue
 
+        reference_offsets = python_reference_offsets(content) if path.endswith(".py") else set()
         for label, pattern in PATTERNS.items():
             for match in pattern.finditer(content):
-                if is_safe_reference(path, match):
+                if is_safe_reference(path, match, reference_offsets):
                     continue
                 line = content.count(b"\n", 0, match.start()) + 1
                 findings.append((path, line, label))
