@@ -1,0 +1,50 @@
+{
+  "_comment": "18 个参赛模型 → 内网网关 model_id 的映射表。参赛名单直接取 tigan v0 基准榜（v0_human0822-topup_18model）的全部 18 个，9 家族 × {think, nothink}，全是 0.6B-4B 小模型。",
+
+  "_source": "/beijing/user/guojianfeng/tigan-arena/workspace/leaderboards/v0_human0822-topup_18model/models.json",
+
+  "_TODO_gateway_model_id": "gateway_model_id 全部为 null，需要用户填。这是 Stage 0 冒烟的前置条件——不填一个模型都跑不起来。name 字段是 Arena 内部的模型标识（BT 拟合、榜单、battles 里都用它），不要改；只填 gateway_model_id。",
+
+  "_TODO_think_mode": "think / nothink 在网关上怎么落，尚未确认。tigan 那边不是两个 checkpoint，而是 sglang 的推理模式差异（--infer_type sglang_general_think_sft_t0.9 之类）。在 OpenAI 兼容网关上只有两种可能：(A) 暴露成两个不同的 model id —— 那就各自填 gateway_model_id，extra_body 留 null；(B) 同一个 id + 额外参数（如 enable_thinking / chat_template_kwargs）—— 那就两条填同一个 gateway_model_id，用 extra_body 区分。Stage 0 冒烟顺带验证这张表填得对不对。",
+
+  "_admission_tiers": {
+    "_comment": "Stage 0 冒烟后按 tool_call 发生率分档。不擅自删模型，但也不白烧算力。tool_call 率 = turn_logs[*].tools[] 非空的轮数 / 总轮数。",
+    "full": "tool_call 率 >= 50% → 正式参赛，跑全部 148 task",
+    "weak_agent": "5%-50% → 参赛，榜单 notes 里标 weak-agent。它会靠纯聊天输给会干活的模型，这是真实且有意义的结论，不是数据污染",
+    "chat_only": "< 5%（基本退化成纯聊天）→ 仍参赛但只跑 148 task 的一个子集，够拿到下限排名即可，省下的预算让给有竞争力的模型，榜单里显式标注其场次偏少",
+    "unavailable": "网关上根本没有 → 无法参赛，单独列表交用户决定是否补充部署"
+  },
+
+  "_biggest_unknown": "这 18 个全是 0.6B-4B 的文本模型，能否驱动 OpenCode 的 tool loop 是全盘最大的未知数。e2b 侧至今只跑过 deepseek-v4-flash-0731 一个真实模型（其余是 mock）。注意 opencode_runtime_config.py:54 会把 tool_call 强制置 True，但那只是配置——模型实际会不会调工具是另一回事。所以 Stage 0 是 go/no-go 关口，出结果后才决定要不要烧 Stage 1 那 121 沙箱·小时。",
+
+  "models": [
+    { "name": "Qwen3.5-4B-think",       "family": "Qwen3.5-4B",       "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 1,  "rating": 1202.0541, "votes": 1286 }, "admission": null, "notes": "" },
+    { "name": "Qwen3.5-4B-nothink",     "family": "Qwen3.5-4B",       "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 3,  "rating": 1125.5457, "votes": 1804 }, "admission": null, "notes": "" },
+
+    { "name": "Nanbeige4.2-3B-think",   "family": "Nanbeige4.2-3B",   "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 2,  "rating": 1141.1645, "votes": 1775 }, "admission": null, "notes": "" },
+    { "name": "Nanbeige4.2-3B-nothink", "family": "Nanbeige4.2-3B",   "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 6,  "rating": 1077.3634, "votes": 2261 }, "admission": null, "notes": "" },
+
+    { "name": "Nanbeige4.1-3B-think",   "family": "Nanbeige4.1-3B",   "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 7,  "rating": 1065.4149, "votes": 2324 }, "admission": null, "notes": "" },
+    { "name": "Nanbeige4.1-3B-nothink", "family": "Nanbeige4.1-3B",   "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 8,  "rating": 1052.7390, "votes": 2352 }, "admission": null, "notes": "" },
+
+    { "name": "gemma-4-E2B-it-think",   "family": "gemma-4-E2B-it",   "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 4,  "rating": 1103.0906, "votes": 2274 }, "admission": null, "notes": "" },
+    { "name": "gemma-4-E2B-it-nothink", "family": "gemma-4-E2B-it",   "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 5,  "rating": 1083.7878, "votes": 2332 }, "admission": null, "notes": "" },
+
+    { "name": "MiniCPM5-2B-think",      "family": "MiniCPM5-2B",      "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 9,  "rating": 1041.3182, "votes": 2162 }, "admission": null, "notes": "" },
+    { "name": "MiniCPM5-2B-nothink",    "family": "MiniCPM5-2B",      "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 11, "rating": 972.5530,  "votes": 1806 }, "admission": null, "notes": "" },
+
+    { "name": "Qwen3.5-2B-think",       "family": "Qwen3.5-2B",       "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 10, "rating": 1004.9536, "votes": 2062 }, "admission": null, "notes": "" },
+    { "name": "Qwen3.5-2B-nothink",     "family": "Qwen3.5-2B",       "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 12, "rating": 954.1579,  "votes": 1923 }, "admission": null, "notes": "" },
+
+    { "name": "Qwen3-0.6B-think",       "family": "Qwen3-0.6B",       "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 13, "rating": 896.7622,  "votes": 2398 }, "admission": null, "notes": "" },
+    { "name": "Qwen3-0.6B-nothink",     "family": "Qwen3-0.6B",       "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 14, "rating": 893.2076,  "votes": 2604 }, "admission": null, "notes": "" },
+
+    { "name": "Qwen3.5-0.8B-think",     "family": "Qwen3.5-0.8B",     "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 15, "rating": 873.0380,  "votes": 2281 }, "admission": null, "notes": "" },
+    { "name": "Qwen3.5-0.8B-nothink",   "family": "Qwen3.5-0.8B",     "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 16, "rating": 844.7320,  "votes": 2182 }, "admission": null, "notes": "" },
+
+    { "name": "MiniCPM5-1B-think",      "family": "MiniCPM5-1B",      "thinking": true,  "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 17, "rating": 842.6525,  "votes": 2456 }, "admission": null, "notes": "" },
+    { "name": "MiniCPM5-1B-nothink",    "family": "MiniCPM5-1B",      "thinking": false, "gateway_model_id": null, "extra_body": null, "tigan_v0": { "rank": 18, "rating": 825.4652,  "votes": 2230 }, "admission": null, "notes": "" }
+  ],
+
+  "_tigan_v0_note": "tigan_v0 段只是参考坐标，用来事后对比「话说得好不好」和「活干得成不成」的名次差异——这个差异本身就是做这件事的意义。它绝不参与本榜的 BT 拟合，不做先验、不做初始 rating。本榜是从零冷启动。"
+}

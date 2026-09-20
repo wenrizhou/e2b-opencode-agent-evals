@@ -1,0 +1,117 @@
+{
+  "_comment": "多轮 agent 体感 Arena 的全局配置。对战单元 = 一个 task + A 的整条轨迹 + B 的整条轨迹，裁判输出四分类，BT 拟合出带置信区间的排名。所有脚本从这里读参数，不要在脚本里硬编码。本机私有的路径/并发这类不影响打分口径的设置，新建 config.local.json 覆盖对应键即可（不入库）。",
+
+  "_lineage": "移植自 /beijing/user/guojianfeng/tigan-arena（文本体感榜，630 题 / 18 模型 / 19256 场）。搬了三样东西：打过本地补丁的 arena_plugin 内核、battles 三层归档约定、engine_config 口径参数。没搬 tigan 的业务脚本（common.py / run_arena_loop.py / add_model.py / build_report.py）——那些是为「往成熟基底里插新模型 + 版本谱系 + 漂移对比」设计的，我们是从零建一个 18 模型冷启动榜。",
+
+  "_not_comparable_warning": "本榜与文本体感榜是两把尺子，名次不应期待一致：一个量「话说得好不好」，一个量「活干得成不成」。任何把两张榜并排看的读法都是错的。",
+
+  "env": {
+    "arena_plugin_root": "vendor/arena_plugin",
+    "arena_plugin_commit": "fe2c342",
+    "arena_plugin_local_patch": "vendor/arena_plugin/LOCAL_CHANGES.patch",
+    "_arena_plugin_note": "逐字节复制自 tigan 的 third_party/arena_plugin，已 diff -rq 校验一致。它不是干净的 fe2c342：在该 commit 之上打了 LOCAL_CHANGES.patch（390 行，同一对模型跨批次不重复出题 + 采样权重乘性化 + balance_slots，均不碰 BT 拟合本身）。出处见 vendor/arena_plugin/PROVENANCE.md。换成干净上游会让本榜与 tigan 口径不一致。",
+
+    "arena_python": "/opt/conda/envs/e2b-arena/bin/python",
+    "_arena_python_note": "跑 BT 拟合（jax + arena_rank）的解释器。2026-09-18 用 /opt/conda/bin/conda 新建（conda 25.11.1，不在 PATH 里，要走绝对路径），python 3.11.15。",
+    "_arena_python_status": "✅ 依赖已装完（2026-09-18）。装的是完整集 requirements-arena-full.txt，45 个包，版本逐包对齐 tigan 源 venv /user/guojianfeng/venvs/sglang_minicpm5_arena，pip 依赖解析零冲突。验收已过：jax 0.8.1 / numpy 2.3.3 / pandas 3.0.3 / scipy 1.17.1 / datasets 4.8.5 / pyarrow 24.0.0，import arena_rank 成功，ArenaEngine 可导入，ScheduleConfig().balance_slots == True，fit_bradley_terry 可调用，jax 实算通过。",
+    "_arena_python_cuda_note": "import jax 会打一条 WARNING: 'An NVIDIA GPU may be present ... a CUDA-enabled jaxlib is not installed. Falling back to cpu'。这是预期的、不用管 —— 装的是 CPU 版 jaxlib，BT 拟合是小规模矩阵运算，CPU 足够。别为此去换 CUDA 版 jaxlib，那会引入 CUDA 版本匹配问题。",
+    "_arena_python_network_note": "装包走法（实测可用）：先 export http_proxy=http://whitelist-proxy.cybertron.svc.cluster.local:7891 和同值的 https_proxy（集群白名单代理），再用 -i https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple。清华镜像实测 HTTP 200、约 15MB/s。不可达的：阿里云（曾是 /etc/pip.conf 默认）、华为云、bfsu、files.pythonhosted.org，TLS 握手都会被掐断（SSL: UNEXPECTED_EOF_WHILE_READING）。腾讯云 mirrors.cloud.tencent.com 和中科大 mirrors.ustc.edu.cn 也可达，是备选。",
+    "_arena_python_reqs": "requirements-arena-full.txt（45 包，已装的就是这个）/ requirements-arena.txt（15 包精简集，arena-rank 需 --no-deps，省掉 datasets 整条链约 196MB；本环境没用它，因为用户后续还要用到 datasets 这类包）。",
+    "_arena_python_not_installed": "以下刻意没装：fastapi / uvicorn[standard]（只有 arena_plugin 的 api.py / server.py 用，我们不起 HTTP 服务，tigan 自己的 venv 里也没装）、pydantic / python-dotenv（只被 schemas.py / api.py 用，engine 路径不碰）、openai SDK（调裁判用，由 run_arena.py 自己决定要不要）、以及 sglang / torch / transformers 这类推理栈（体积大且挑 CUDA 版本，要用时单独装）。",
+
+    "eval_python": "/opt/conda/envs/e2b-eval/bin/python",
+    "_eval_python_note": "跑沙箱轨迹生成（run_task_eval.py）的解释器，装的是 e2b SDK。与 arena_python 刻意分开：BT 那套依赖重，没必要塞进评测环境。",
+
+    "repo_root": "/user/liuxinhang/projects/e2b-opencode-agent-evals"
+  },
+
+  "dataset": {
+    "tasks": "data/14_final/tasks.jsonl",
+    "_tasks_note": "138 条 / 422 轮，sandbox_task.v1。question_id = task_id。轮数分布 1轮31 / 2轮10 / 3轮48 / 4轮37 / 5轮5 / 6轮2 / 7轮2 / 8轮1 / 10轮2。workspace_files 非空 76 条。来源前缀：tooluse_* 72 / mined_* 32 / test30k_realuser_* 34。",
+    "_tasks_cleanup_20260918": "148 → 138，分两轮清理，删减全部落在 test30k_realuser_*（44→34），tooluse_* 与 mined_* 未受影响。第一轮 A/B 类（沙箱不可解）剔 020/035/046/047，并摘掉 mined_multiturn_011_zh 第 2 轮的 DSH 运行时快照；依据 arena/out/unsolvable_tasks_A_B.md，记录 data/14_final/REMOVED_unsolvable_20260918.json。第二轮 C/D 类（超时未跑完）剔 018/030/034/038/042/043，并改写 3 条：019 第 5 轮删掉沙箱内不存在的 Windows 路径 D:\\working\\product，001 第 1 轮把「大规模（几千甚至上万架）」改为「小规模（几十架）」，tooluse_research_report_proposal_multiturn_050_zh 第 1 轮删掉「和图表内容」并把「按照本身的格式」改为「保留原文的章节结构」；依据 arena/out/unsolvable_tasks_C_D.md，记录 data/14_final/REMOVED_unsolvable_CD_20260918.json。三次改写都不改条数与轮数（仍 138 / 422）。原始文件备份均在 data/14_final/ 下。",
+
+  "_pdf_attachment_probe_20260918": "沙箱内 PDF 可读性已实测（探针 arena/out/probe_pdf_in_sandbox.py，结果 probe_pdf_in_sandbox.result.json）。镜像的 poppler-utils（sandbox-image/Dockerfile:34）提供 pdftotext/pdfinfo/pdfimages/pdftoppm/pdftohtml；Python PDF 库一个都没有（pypdf/PyPDF2/fitz/pdfplumber/pdfminer 全 MISSING，docx/pptx/openpyxl/pandas/PIL/matplotlib 有）。050 那份 55 页 6.96MB 报告未加密、文本层完好、中文文件名可直接当参数，pdftotext -layout 0.12s 抽出 63,349 字符/1,284 行 —— 是 opencode.json:17 上下文上限 32768 的 1.93 倍；图表数值只在嵌入位图里，-layout 把柱状图拍平成 109 行孤立数字。历次 turn_1 超时的真因是模型用 pdftoppm -png 渲染 55 页去核对图表，而纯文本模型看不了图。渲染与长度预算（render.trajectory_total_budget_chars）要按这个量级校准。",
+    "_tasks_023_resolved": "test30k_realuser_multiturn_023_zh（21:9 企业战略全景规划图）用户判定保留、题面不改。此前记的「B 类不可解、工具集无图像生成能力、零区分度」是错的，已推翻：沙箱有 matplotlib 3.9.2 + Pillow 11.0.0 + fonts-noto-cjk，模型用程序化绘图真的画出来了——两次运行分别写了 399/538 行 matplotlib 脚本，retry1 产出 4620x1980 = 2.33:1 正好 21:9，中文字体正常，三段式结构/八大业务域/配色全部落地，缺陷只是标签压字（未完成迭代）。两次均 TurnTimeoutError(EXIT:124) 死在 turn 1，completed_turns=[]，turn 2（梳理文生图提示词，纯文本活）从未跑到。真实性质是 C 类且区分度高：考空间规划、元素避让、中文排版。产物见 data/14_final/trajectories/test30k_realuser_multiturn_023_zh__*.artifacts/。推论：沙箱的「图像能力」= 程序化绘图（matplotlib/PIL），不是文生图；判定一条题可不可解前先看这一条。",
+    "expected_artifacts_is_empty": true,
+    "_expected_artifacts_note": "实测 0/138 全空。所以 expected_check / artifact_complete 这类判据在本题集上恒真、无信息量，绝不能作为胜负依据。",
+    "task_assets": "data/14_final/task_assets"
+  },
+
+  "session_id_prefix": "e2b-agent-arena",
+  "version": "v0_agent_18model",
+
+  "engine_config": {
+    "_comment": "逐字段抄自 tigan config.json 的 engine_config。改动会导致榜单不可比。",
+    "significance_level": 0.05,
+    "use_ipw": false,
+    "use_rank_scores": true,
+    "completion_rate_threshold": 1.0,
+    "batch_size": 32,
+    "seed": 42,
+    "cold_start_exposure_threshold": 120,
+    "tau": 60.0,
+    "listing_gates": {
+      "min_votes": 30,
+      "max_ci_width": 36.0,
+      "max_rating_delta_last3": 25.0
+    }
+  },
+
+  "_scheduling_note": "tigan 的 config.json 里有一整节 scheduling.mix（alpha/beta/gamma/delta、multiplicative_closeness、exploration_floor、balance_slots），本仓库刻意不复制。原因：engine.py:433 构造 ScheduleConfig 时只传 phase / cold_start_exposure_threshold / tau / dedup_recent_battles，mix_overrides 和 balance_slots 一律走内核默认值。而打过补丁的内核默认值（core/scheduler.py:44-66,96）逐字等于 tigan 那一节写的数——cold_start 加性 0.55/0.15/0.20/0.35；convergence 乘性 0.10/0.60/0.30/0.00 floor 0.02；new_model_boost 乘性 0.10/0.60/0.20/0.40 floor 0.02；balance_slots=true。所以 tigan 那一节是在「描述」内核默认值，不是运行时注入。在这里再抄一份只会制造「改了就生效」的错觉。要改必须改 vendor 里的内核，且改完本榜就和 tigan 不可比。",
+
+  "_balance_slots_note": "balance_slots=true（内核默认）负责纠正 A 位偏置：上游 active_models() 返回 sorted()，A/B 位完全等于模型名字典序、从不随机化，而裁判对 A 位有约 +5.7pp 的系统性偏好（tigan 两次受控实验测得 55.6% / 55.7%）。开启后按每对的历史缺口决定朝向。因此本榜不采用「每题正反各判一次」——那会把 7200 场翻倍成 14400 场。改用 flip_audit_ratio 抽样测翻转率作为健康指标。",
+
+  "judge": {
+    "_comment": "这一段就是打分口径本身。改 model 或 prompt 模板，跑出来的分数就和本榜此前的场次不可比。",
+    "model": "gemini-3.1-pro-preview",
+    "_model_note": "与 tigan v0 基准榜那 14000 场机评同一个裁判。它在 tigan 的 245 条人工标注上四分类一致率 75.51%，是候选里最高的（deepseek-v4-pro 69.8 / gemini-3.5-flash 67.76 / gpt-5.5 64.08 / claude-opus-4-8 57.14）。注意 tigan 仓库 config.json 当前的 judge.model 已漂移成 deepseek-v4.1-flash，那不是基准榜用的那个，别照抄。",
+    "protocol": "auto",
+    "prompt_template": "prompts/judge_traj_pair_v1_with_criteria.md",
+    "prompt_template_no_criteria": "prompts/judge_traj_pair_v1_no_criteria.md",
+    "prompt_sha256": null,
+    "_prompt_sha256_provisional": {
+      "_comment": "当前草稿版的 sha256，仅供漂移检测。prompt 尚未冻结——按实施顺序第 4 步，要先用 3 组真实轨迹手工试判、确认裁判是在比整条轨迹而不是只看最后一句话，之后才把值提升到上面的 prompt_sha256 字段。",
+      "judge_traj_pair_v1_with_criteria.md": "85dc2532fd989e492b44f0555e829e118279edc4def8c52f33590dd7ae0ff5a0",
+      "judge_traj_pair_v1_no_criteria.md": "f4f9e98effae38da55d54d79fa941a72d2ae3b9b411614c6e9d8a8d990082154"
+    },
+    "_prompt_sha256_note": "prompt 冻结后填入。build_leaderboard.py 会校验同一个 battles 池里的 prompt_sha256 唯一，混了多把尺子直接报错退出。tigan 基线 prompt judge_prompt_v2.md 的 sha256 是 0febc054227a417f14e9512b7bec4818f524be8a27dfa0b0b665fe87c2a15a28（我们的是轨迹版改写，sha 必然不同）。",
+    "criteria_mode": "task_rubric",
+    "criteria_field": "turn_rubrics.v1 -> turns[].checkpoints[].question",
+    "_criteria_note": "沿用 tigan 的克制原则：只把判据本身发给裁判。yes_when / no_when / unknown_when / review_flags / dimension 一律不发（tigan 对应的是 why_it_matters 不发）。多发就是换了 prompt 口径。critical:true 的条目加标记——这是 turn_rubrics.v1 比 tigan 多出来的信息，值得用，但要明确它改变了 prompt 口径。",
+    "allow_draft_rubric": false,
+    "_rubric_gate_note": "只接受 review_status 已过人工的 rubric。缺 rubric 的 task 必须报错列出，绝不学 tigan run_arena_loop.py:777 的 `if not criteria_checks(qrow): continue` 静默跳过。要用草稿必须显式 --allow-draft，且会在 battles 里打标。",
+
+    "api_key_env": "ARENA_JUDGE_API_KEY",
+    "base_url_env": "ARENA_JUDGE_BASE_URL",
+    "_credential_note": "裁判凭证只在宿主机用，绝不进沙箱。与参赛模型的 EVAL_LLM_BASE_URL / EVAL_LLM_API_KEY 严格分开——这是 tigan 没有的区分，因为 tigan 不跑沙箱。",
+    "threads": 16,
+    "qps": 0,
+    "timeout": 3000,
+    "max_retries": 6
+  },
+
+  "battles": {
+    "target_total": 7200,
+    "_target_note": "18 模型 × 800 场/模型 ÷ 2 = 7200。唯一 (pair, task) 组合数 = 153 pair × 138 task = 21114，平均每 pair 47 场，完全不需要重复出题。题库从 630 缩到 138 不会让 CI 虚假收窄——那只在 2 模型配置下才会发生。",
+    "min_votes_per_model": 480,
+    "flip_audit_ratio": 0.05,
+    "_flip_audit_note": "随机 5% 的对战额外交换 A/B 再判一次，测翻转率作为健康指标。结果单独存 out/flip_audit.jsonl，不进 BT 拟合。翻转率显著偏高说明渲染丢了关键信息或 prompt 没锚住，要回 Stage 2/4 改，而不是继续加场次。"
+  },
+
+  "render": {
+    "tool_io_truncate_chars": 1500,
+    "trajectory_total_budget_chars": 60000,
+    "_truncate_note": "工具 input/output 单条截断，首尾保留、中间省略，留可见的 …[已截断 N 字符]… 标记，避免裁判把「被截断」误读成「输出不全」。截断规则对 A/B 必须完全对称。渲染必须确定性——同一轨迹两次渲染逐字节相同，否则断点续跑会产生不一致的对战。"
+  },
+
+  "failure_routing": {
+    "_comment": "读 sandbox_trajectory.v1 的 run_status（取值 completed / failed / redaction_failed，见 run_task_eval.py:257,1279,1384）分流。",
+    "completed": "正常参战",
+    "failed_model_attributable": "参战且判负，extra.failure_reason 记原因（超时 / 工具死循环 / 输出不可解析）",
+    "failed_infra_attributable": "该 task 的这一对剔除，进 out/skipped.jsonl 待重跑（沙箱 / 网络归因）",
+    "uncertain": "一律进 out/skipped.jsonl 人工看，不猜"
+  },
+
+  "valid_outcomes": ["A比B好", "B比A好", "A和B都好", "A和B都不好"],
+  "_outcome_mapping_note": "与 trajectory_viewer/annotation_store.py:20 的 VERDICT_VALUES {a_better, b_better, both_good, both_bad} 一一对应，便于日后与人工标注互通。但人评机评不是一把尺子，合池要单独设计，不在本轮范围。"
+}
