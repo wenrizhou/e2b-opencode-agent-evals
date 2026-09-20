@@ -63,6 +63,7 @@ REDACTION_POLICY = "secrets-v1"
 REDACTION_REPLACEMENT = "[REDACTED]"
 REDACTION_FAILURE_REPLACEMENT = "[REDACTION_FAILED]"
 MIN_RUNTIME_SECRET_LENGTH = 8
+TIMEOUT_RETRY_TURN_WAIT_SECONDS = 600
 
 # 字段名先移除大小写、下划线和连字符再比较；这样 apiKey、api_key、API-KEY
 # 会走同一规则，但 prompt_tokens / total_tokens 等用量字段不会被误伤。
@@ -329,6 +330,8 @@ class TaskRunFailed(RuntimeError):
         failure_path: Path,
         log_path: Path,
         tool_usage: Dict[str, int],
+        timed_out: bool = False,
+        run_attempt: int = 0,
     ):
         super().__init__(message)
         self.stage = stage
@@ -336,6 +339,12 @@ class TaskRunFailed(RuntimeError):
         self.failure_path = failure_path
         self.log_path = log_path
         self.tool_usage = tool_usage
+        self.timed_out = timed_out
+        self.run_attempt = run_attempt
+
+
+class TurnTimeoutError(RuntimeError):
+    """单轮请求被 GNU timeout 以 124 终止。"""
 
 
 def message_id(message: Dict[str, Any]) -> Optional[str]:
@@ -766,7 +775,8 @@ def send_turn(
         if state_text.startswith("EXIT:"):
             stderr = safe_remote_read(sbx, err_path, limit=4000)
             body = safe_remote_read(sbx, out_path, limit=4000)
-            raise RuntimeError(
+            error_type = TurnTimeoutError if state_text == "EXIT:124" else RuntimeError
+            raise error_type(
                 f"turn {turn_idx} 请求提前退出（{state_text}）: "
                 f"stderr={render_value(stderr, 4000)} "
                 f"body={render_value(body, 4000)}"
@@ -1061,14 +1071,17 @@ def run_one_task(
     force: bool,
     turn_wait_s: int,
     keep_sandbox: bool,
+    run_attempt: int = 0,
 ) -> Dict[str, Any]:
     task_id = task["task_id"]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_path = out_dir / f"{task_id}__{stamp}.trajectory.json"
-    log_path = out_dir / f"{task_id}__{stamp}.run.log"
-    failure_path = out_dir / f"{task_id}__{stamp}.failure.json"
-    artifact_dir = out_dir / f"{task_id}__{stamp}.artifacts"
-    snapshot_root = out_dir / f"{task_id}__{stamp}.snapshots"
+    attempt_suffix = f"__retry{run_attempt}" if run_attempt else ""
+    run_name = f"{task_id}__{stamp}{attempt_suffix}"
+    out_path = out_dir / f"{run_name}.trajectory.json"
+    log_path = out_dir / f"{run_name}.run.log"
+    failure_path = out_dir / f"{run_name}.failure.json"
+    artifact_dir = out_dir / f"{run_name}.artifacts"
+    snapshot_root = out_dir / f"{run_name}.snapshots"
     # 简单续跑：同 task 已有成功产物且非 force 则跳过
     if not force:
         existing = sorted(out_dir.glob(f"{task_id}__*.trajectory.json"))
@@ -1452,6 +1465,8 @@ def run_one_task(
             failure_path=failure_path,
             log_path=log_path,
             tool_usage=tool_usage,
+            timed_out=isinstance(exc, TurnTimeoutError),
+            run_attempt=run_attempt,
         ) from exc
     finally:
         if model_relay is not None:
@@ -1468,6 +1483,47 @@ def run_one_task(
                 logger.log(f"sandbox killed: {getattr(sbx, 'sandbox_id', None)}")
             except Exception as kill_exc:
                 logger.log(f"sandbox kill failed: {type(kill_exc).__name__}: {kill_exc}")
+
+
+def run_task_with_timeout_retry(
+    task: Dict[str, Any],
+    *,
+    out_dir: Path,
+    force: bool,
+    initial_turn_wait_s: int,
+    keep_sandbox: bool,
+) -> tuple[Dict[str, Any], int]:
+    """EXIT:124 时结束首次运行并用新的 sandbox 整题重跑一次。"""
+    try:
+        result = run_one_task(
+            task,
+            out_dir=out_dir,
+            force=force,
+            turn_wait_s=initial_turn_wait_s,
+            keep_sandbox=keep_sandbox,
+            run_attempt=0,
+        )
+        return result, 1
+    except TaskRunFailed as exc:
+        if not exc.timed_out:
+            raise
+        safe_print(
+            f"[RETRY] {task.get('task_id')} 首次运行在 turn={exc.current_turn} "
+            f"触发 EXIT:124；整题重跑，每轮超时改为 "
+            f"{TIMEOUT_RETRY_TURN_WAIT_SECONDS} 秒"
+        )
+        safe_print(f"        first_failure_json={exc.failure_path}")
+        safe_print(f"        first_run_log={exc.log_path}")
+
+    result = run_one_task(
+        task,
+        out_dir=out_dir,
+        force=force,
+        turn_wait_s=TIMEOUT_RETRY_TURN_WAIT_SECONDS,
+        keep_sandbox=keep_sandbox,
+        run_attempt=1,
+    )
+    return result, 2
 
 
 def main() -> int:
@@ -1490,7 +1546,7 @@ def main() -> int:
         "--turn-wait",
         type=int,
         default=int(os.getenv("OPENCODE_TURN_WAIT", "300")),
-        help="每一轮 agent 最长等待秒数",
+        help="首次运行每一轮 agent 最长等待秒数（默认 300；超时重跑固定为 600）",
     )
     args = ap.parse_args()
 
@@ -1518,14 +1574,14 @@ def main() -> int:
 
     for task in tasks:
         try:
-            result = run_one_task(
+            result, attempts = run_task_with_timeout_retry(
                 task,
                 out_dir=out_dir,
                 force=args.force,
-                turn_wait_s=args.turn_wait,
+                initial_turn_wait_s=args.turn_wait,
                 keep_sandbox=keep,
             )
-            item = {"task_id": task["task_id"], "ok": True}
+            item = {"task_id": task["task_id"], "ok": True, "attempts": attempts}
             item.update(result)
             summary.append(item)
             if result.get("skipped"):
@@ -1558,6 +1614,7 @@ def main() -> int:
                     "failure_path": str(e.failure_path),
                     "log_path": str(e.log_path),
                     "tool_usage": e.tool_usage,
+                    "attempts": e.run_attempt + 1,
                 }
             )
         except Exception as e:
