@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="2270" viewBox="0 0 1560 2270">
+<defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#455a64"/>
+  </marker>
+  <marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#c62828"/>
+  </marker>
+  <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#2e7d32"/>
+  </marker>
+</defs>
+<rect width="1560" height="2270" fill="#ffffff"/>
+<text x="60" y="52" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="24" font-weight="700" fill="#212121">用户 API 请求数据 · 清洗去重流程</text><text x="60" y="80" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13.5" fill="#616161">minicpm5-2b-0822-all-since-20260823-0907.exclude-aa-AAdabang · 44,014 → 9,437</text>
+<text x="1180" y="132" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="700" fill="#424242">图例</text>
+<rect x="1180" y="150" width="26" height="17" rx="4" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/><text x="1216" y="163" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" fill="#424242">处理脚本</text>
+<rect x="1180" y="176" width="26" height="17" rx="4" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/><text x="1216" y="189" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" fill="#424242">数据文件</text>
+<rect x="1180" y="202" width="26" height="17" rx="4" fill="#ffebee" stroke="#c62828" stroke-width="2"/><text x="1216" y="215" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" fill="#424242">丢弃分支</text>
+<rect x="1180" y="228" width="26" height="17" rx="4" fill="#c8e6c9" stroke="#2e7d32" stroke-width="2"/><text x="1216" y="241" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" fill="#424242">最终产物</text>
+<rect x="1180" y="254" width="26" height="17" rx="4" fill="#fff3e0" stroke="#ef6c00" stroke-width="2"/><text x="1216" y="267" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" fill="#424242">待补脚本</text>
+<rect x="60" y="1548" width="480" height="640" rx="14" fill="#fafafa" stroke="#bdbdbd" stroke-width="1.5" stroke-dasharray="8,6"/><text x="300" y="1578" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="15" font-weight="700" fill="#616161">单轮支线</text>
+<rect x="670" y="1548" width="480" height="640" rx="14" fill="#fafafa" stroke="#bdbdbd" stroke-width="1.5" stroke-dasharray="8,6"/><text x="910" y="1578" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="15" font-weight="700" fill="#616161">多轮支线</text>
+<path d="M 335.0,41 A 165.0,11 0 0 1 665.0,41 L 665.0,97 A 165.0,11 0 0 1 335.0,97 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="500.0" cy="41" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="500.0" y="70.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="15" font-weight="bold" fill="#37474f">原始 API 日志</text>
+<text x="500.0" y="89.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">44,014 条 · 19 字段</text>
+<rect x="300.0" y="152" width="400" height="84" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="500.0" y="180.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#0d47a1">① extract_user_prompts.py</text>
+<text x="500.0" y="199.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">解析 request_content 字符串</text>
+<text x="500.0" y="218.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">只保留 5 个白名单字段</text>
+<path d="M 335.0,291 A 165.0,11 0 0 1 665.0,291 L 665.0,343 A 165.0,11 0 0 1 335.0,343 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="500.0" cy="291" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="500.0" y="318.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">user_inputs.jsonl</text>
+<text x="500.0" y="337.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">44,014 · 2 字段</text>
+<rect x="300.0" y="398" width="400" height="84" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="500.0" y="426.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#0d47a1">② filter_multimodal.py</text>
+<text x="500.0" y="445.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">递归遍历 content 结构</text>
+<text x="500.0" y="464.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">检测 image / file / video / audio</text>
+<path d="M 335.0,537 A 165.0,11 0 0 1 665.0,537 L 665.0,589 A 165.0,11 0 0 1 335.0,589 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="500.0" cy="537" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="500.0" y="564.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">text_only.jsonl</text>
+<text x="500.0" y="583.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="15" font-weight="bold" fill="#1b5e20">43,490</text>
+<rect x="300.0" y="644" width="400" height="98" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="500.0" y="679.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#0d47a1">③ extract_user_turn_basics.py</text>
+<text x="500.0" y="698.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">按 role 拆分 system / user</text>
+<text x="500.0" y="717.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">+ 4 类 SHA256 + 链式前缀哈希</text>
+<path d="M 335.0,797 A 165.0,11 0 0 1 665.0,797 L 665.0,849 A 165.0,11 0 0 1 335.0,849 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="500.0" cy="797" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="500.0" y="824.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">user_turn_basics.jsonl</text>
+<text x="500.0" y="843.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">43,490 · 8 字段</text>
+<rect x="300.0" y="904" width="400" height="98" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="500.0" y="939.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#0d47a1">④ label_multi_turn_prefixes.py</text>
+<text x="500.0" y="958.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">前缀哈希建全局索引</text>
+<text x="500.0" y="977.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">判定「对话中途快照」</text>
+<path d="M 335.0,1057 A 165.0,11 0 0 1 665.0,1057 L 665.0,1109 A 165.0,11 0 0 1 335.0,1109 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="500.0" cy="1057" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="500.0" y="1084.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">with_prefix_labels.jsonl</text>
+<text x="500.0" y="1103.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">43,490 · + snapshot_role</text>
+<rect x="300.0" y="1164" width="400" height="84" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="500.0" y="1201.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#0d47a1">⑤ filter_snapshot_roles.py</text>
+<text x="500.0" y="1220.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">剔除 prefix / ambiguous 快照</text>
+<path d="M 335.0,1303 A 165.0,11 0 0 1 665.0,1303 L 665.0,1355 A 165.0,11 0 0 1 335.0,1355 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="500.0" cy="1303" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="500.0" y="1330.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">candidates.jsonl</text>
+<text x="500.0" y="1349.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="15" font-weight="bold" fill="#1b5e20">35,925</text>
+<polygon points="500,1394.0 625.0,1442 500,1490.0 375.0,1442" fill="#fff9c4" stroke="#f9a825" stroke-width="2"/>
+<text x="500" y="1438.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="bold" fill="#e65100">按 snapshot_role</text>
+<text x="500" y="1456.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="bold" fill="#e65100">分流</text>
+<line x1="500.0" y1="108" x2="500.0" y2="146" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="236" x2="500.0" y2="274" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="354" x2="500.0" y2="392" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="482" x2="500.0" y2="520" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="600" x2="500.0" y2="638" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="742" x2="500.0" y2="780" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="860" x2="500.0" y2="898" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="1002" x2="500.0" y2="1040" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="1120" x2="500.0" y2="1158" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="1248" x2="500.0" y2="1286" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="500.0" y1="1366" x2="500" y2="1388.0" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<path d="M 1180,383 A 150.0,11 0 0 1 1480,383 L 1480,423 A 150.0,11 0 0 1 1180,423 Z" fill="#ffebee" stroke="#c62828" stroke-width="2"/>
+<ellipse cx="1330.0" cy="383" rx="150.0" ry="11" fill="#ffebee" stroke="#c62828" stroke-width="2"/>
+<text x="1330.0" y="413.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="bold" fill="#b71c1c">multimodal.jsonl  429</text>
+<path d="M 1180,467 A 150.0,11 0 0 1 1480,467 L 1480,507 A 150.0,11 0 0 1 1180,507 Z" fill="#ffebee" stroke="#c62828" stroke-width="2"/>
+<ellipse cx="1330.0" cy="467" rx="150.0" ry="11" fill="#ffebee" stroke="#c62828" stroke-width="2"/>
+<text x="1330.0" y="497.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="bold" fill="#b71c1c">unknown_or_invalid.jsonl  95</text>
+<path d="M 1180,1185 A 150.0,11 0 0 1 1480,1185 L 1480,1237 A 150.0,11 0 0 1 1180,1237 Z" fill="#ffebee" stroke="#c62828" stroke-width="2"/>
+<ellipse cx="1330.0" cy="1185" rx="150.0" ry="11" fill="#ffebee" stroke="#c62828" stroke-width="2"/>
+<text x="1330.0" y="1212.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="bold" fill="#b71c1c">removed.jsonl  7,565</text>
+<text x="1330.0" y="1231.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="normal" fill="#c62828">prefix 7,196 / ambiguous 369</text>
+<path d="M 700.0,426.0 L 937.0,426.0 L 937.0,403.0 L 1174,403.0" fill="none" stroke="#c62828" stroke-width="2" stroke-dasharray="6,5" marker-end="url(#ahr)"/>
+<path d="M 700.0,454.0 L 937.0,454.0 L 937.0,487.0 L 1174,487.0" fill="none" stroke="#c62828" stroke-width="2" stroke-dasharray="6,5" marker-end="url(#ahr)"/>
+<path d="M 700.0,1206.0 L 937.0,1206.0 L 937.0,1211.0 L 1174,1211.0" fill="none" stroke="#c62828" stroke-width="2" stroke-dasharray="6,5" marker-end="url(#ahr)"/>
+<line x1="371.0" y1="1442" x2="290" y2="1560" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="629.0" y1="1442" x2="900" y2="1560" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<text x="200" y="1520" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" font-weight="700" fill="#1565c0">unverified_single_turn · 26,472</text>
+<text x="1010" y="1520" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" font-weight="700" fill="#1565c0">explicit_multi_turn · 9,451</text>
+<rect x="100.0" y="1596" width="380" height="80" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="290.0" y="1631.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#0d47a1">⑥ filter_single_turn_quality.py</text>
+<text x="290.0" y="1650.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">key = system_first_user_hash</text>
+<path d="M 125.0,1717 A 165.0,11 0 0 1 455.0,1717 L 455.0,1757 A 165.0,11 0 0 1 125.0,1757 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="290.0" cy="1717" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="290.0" y="1747.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">exact_unique  12,391</text>
+<rect x="100.0" y="1798" width="380" height="80" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="290.0" y="1833.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#0d47a1">⑦ minhash_dedup.py</text>
+<text x="290.0" y="1852.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">6-gram · 512 perm · 阈值 0.85</text>
+<path d="M 125.0,1919 A 165.0,11 0 0 1 455.0,1919 L 455.0,1959 A 165.0,11 0 0 1 125.0,1959 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="290.0" cy="1919" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="290.0" y="1949.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">minhash_dedup  7,983</text>
+<rect x="100.0" y="2000" width="380" height="80" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="290.0" y="2035.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#0d47a1">⑧ quality_filter.py</text>
+<text x="290.0" y="2054.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">单轮阈值 20 / 50,000</text>
+<path d="M 125.0,2121 A 165.0,11 0 0 1 455.0,2121 L 455.0,2161 A 165.0,11 0 0 1 125.0,2161 Z" fill="#c8e6c9" stroke="#2e7d32" stroke-width="2"/>
+<ellipse cx="290.0" cy="2121" rx="165.0" ry="11" fill="#c8e6c9" stroke="#2e7d32" stroke-width="2"/>
+<text x="290.0" y="2151.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#1b5e20">quality_kept  7,599</text>
+<line x1="290.0" y1="1676" x2="290.0" y2="1700" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="290.0" y1="1768" x2="290.0" y2="1792" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="290.0" y1="1878" x2="290.0" y2="1902" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="290.0" y1="1970" x2="290.0" y2="1994" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="290.0" y1="2080" x2="290.0" y2="2104" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<text x="495" y="1690" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="700" fill="#c62828">−14,081  (-53.2%)</text>
+<text x="495" y="1892" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="700" fill="#c62828">−4,408  (-35.6%)</text>
+<text x="495" y="2094" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="700" fill="#c62828">−384  (-4.8%)</text>
+<rect x="710.0" y="1596" width="380" height="80" rx="10" fill="#fff3e0" stroke="#ef6c00" stroke-width="2"/>
+<text x="900.0" y="1631.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#e65100">⑥ 多轮精确去重  ⚠ 无脚本</text>
+<text x="900.0" y="1650.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">key = user_sequence_hash</text>
+<path d="M 735.0,1717 A 165.0,11 0 0 1 1065.0,1717 L 1065.0,1757 A 165.0,11 0 0 1 735.0,1757 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="900.0" cy="1717" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="900.0" y="1747.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">exact_unique  2,827</text>
+<rect x="710.0" y="1798" width="380" height="80" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="900.0" y="1833.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#0d47a1">⑦ minhash_dedup.py</text>
+<text x="900.0" y="1852.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">同参数 · 189 簇 · 最大 65</text>
+<path d="M 735.0,1919 A 165.0,11 0 0 1 1065.0,1919 L 1065.0,1959 A 165.0,11 0 0 1 735.0,1959 Z" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<ellipse cx="900.0" cy="1919" rx="165.0" ry="11" fill="#f1f8e9" stroke="#558b2f" stroke-width="2"/>
+<text x="900.0" y="1949.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#33691e">minhash_dedup  1,997</text>
+<rect x="710.0" y="2000" width="380" height="80" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="900.0" y="2035.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#0d47a1">⑧ quality_filter.py</text>
+<text x="900.0" y="2054.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="normal" fill="#263238">多轮阈值 5 / 100 / 30,000</text>
+<path d="M 735.0,2121 A 165.0,11 0 0 1 1065.0,2121 L 1065.0,2161 A 165.0,11 0 0 1 735.0,2161 Z" fill="#c8e6c9" stroke="#2e7d32" stroke-width="2"/>
+<ellipse cx="900.0" cy="2121" rx="165.0" ry="11" fill="#c8e6c9" stroke="#2e7d32" stroke-width="2"/>
+<text x="900.0" y="2151.5" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="14" font-weight="bold" fill="#1b5e20">quality_kept  1,838</text>
+<line x1="900.0" y1="1676" x2="900.0" y2="1700" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="900.0" y1="1768" x2="900.0" y2="1792" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="900.0" y1="1878" x2="900.0" y2="1902" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="900.0" y1="1970" x2="900.0" y2="1994" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="900.0" y1="2080" x2="900.0" y2="2104" stroke="#455a64" stroke-width="2" marker-end="url(#ah)"/>
+<text x="1105" y="1690" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="700" fill="#c62828">−6,624  (-70.1%)</text>
+<text x="1105" y="1892" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="700" fill="#c62828">−830  (-29.4%)</text>
+<text x="1105" y="2094" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="700" fill="#c62828">−159  (-8.0%)</text>
+<rect x="1230" y="2098" width="290" height="86" rx="10" fill="#c8e6c9" stroke="#2e7d32" stroke-width="2"/>
+<text x="1375.0" y="2127.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="17" font-weight="bold" fill="#1b5e20">最终 9,437 条</text>
+<text x="1375.0" y="2146.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" font-weight="normal" fill="#2e7d32">7,599 单轮 + 1,838 多轮</text>
+<text x="1375.0" y="2165.0" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Helvetica Neue',Arial,sans-serif" font-size="12.5" font-weight="normal" fill="#2e7d32">整体保留率 21.4%</text>
+<path d="M 455.0,2141.0 L 600,2141.0 L 600,2230 L 1230,2230 L 1230,2184" fill="none" stroke="#2e7d32" stroke-width="2.5" marker-end="url(#ahg)"/>
+<line x1="1065.0" y1="2141.0" x2="1224" y2="2141.0" stroke="#2e7d32" stroke-width="2" marker-end="url(#ah)"/>
+</svg>
