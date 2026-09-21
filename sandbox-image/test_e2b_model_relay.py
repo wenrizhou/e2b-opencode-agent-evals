@@ -7,15 +7,16 @@ import base64
 import json
 import tempfile
 import threading
+import time
 import types
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from e2b_model_relay import E2BModelRelay, RequestParameterError, response_evidence, upstream_url
 from sandbox_model_relay_server import RelayHTTPServer
-
 
 SSE_BODY = (
     'data: {"choices":[{"delta":{"role":"assistant","tool_calls":'
@@ -45,6 +46,8 @@ class UpstreamHandler(BaseHTTPRequestHandler):
         self.server.last_body = self.rfile.read(length)
         self.server.last_request = json.loads(self.server.last_body)
         self.server.last_authorization = self.headers.get("Authorization")
+        self.server.last_api_key = self.headers.get('x-api-key')
+        self.server.last_api_version = self.headers.get('anthropic-version')
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Content-Length", str(len(SSE_BODY)))
@@ -144,7 +147,23 @@ class E2BModelRelayTest(unittest.TestCase):
         self.assertEqual(self.upstream.last_authorization, "Bearer upstream-secret")
         self.assertEqual(self.upstream.last_body, body)
         self.assertEqual(self.relay.request_count, 1)
+        # 响应读完后，服务线程才进入 finally 清理队列，等待清理完成。
+        deadline = time.monotonic() + 2
+        while list(self.spool.iterdir()) and time.monotonic() < deadline:
+            time.sleep(0.01)
         self.assertEqual(list(self.spool.iterdir()), [])
+
+    def test_anthropic_replaces_placeholder_with_host_credential(self):
+        request = urllib.request.Request(
+            f'http://127.0.0.1:{self.sandbox_server.server_port}/v1/messages',
+            data=b'{"model":"example","messages":[]}',
+            headers={'x-api-key': 'placeholder-key'}, method='POST',
+        )
+        with patch.dict('os.environ', {'EVAL_LLM_PROTOCOL': 'anthropic'}):
+            with urllib.request.urlopen(request, timeout=15) as response:
+                response.read()
+        self.assertEqual(self.upstream.last_api_key, 'upstream-secret')
+        self.assertEqual(self.upstream.last_api_version, '2023-06-01')
 
     def test_models_get_is_forwarded(self):
         url = f"http://127.0.0.1:{self.sandbox_server.server_port}/v1/models"

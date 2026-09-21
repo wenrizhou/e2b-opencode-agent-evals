@@ -421,6 +421,13 @@ class E2BModelRelay:
             "Content-Type": "application/json",
         }
         incoming_headers = envelope.get("headers") or {}
+        # Anthropic Messages 用 x-api-key；凭据仍由宿主替换，绝不转发占位 key。
+        if os.getenv('EVAL_LLM_PROTOCOL', 'openai') == 'anthropic':
+            headers['x-api-key'] = self.upstream_api_key
+            headers['anthropic-version'] = '2023-06-01'
+            for name, value in incoming_headers.items():
+                if name.lower() == 'anthropic-version':
+                    headers['anthropic-version'] = str(value)
         if incoming_headers.get("Accept"):
             headers["Accept"] = str(incoming_headers["Accept"])
         request = urllib.request.Request(

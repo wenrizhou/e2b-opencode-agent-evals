@@ -48,6 +48,13 @@ from typing import Any, Dict, List, Optional
 
 from create_eval_sandbox import DEFAULT_PATH, ROOT, create_sandbox, run
 from e2b_model_relay import relay_enabled, require_request_params, start_model_relay_from_env
+from harness_client import HarnessClient, HarnessTimeoutError
+from harness_runtime import (
+    HARNESS_VERSIONS,
+    harness_metadata,
+    run_identity,
+    selected_harness,
+)
 from opencode_runtime_config import (
     configured_extra_body, selected_model_id, sync_runtime_opencode_config,
     validate_opencode_version,
@@ -906,22 +913,39 @@ def run_one_task(
     turn_wait_s: int,
     keep_sandbox: bool,
     run_attempt: int = 0,
+    sandbox_factory=None,
 ) -> Dict[str, Any]:
     task_id = task["task_id"]
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    name = selected_harness()
+    model_id = selected_model_id()
+    source_dir = Path(task.get('_task_source_dir') or Path.cwd()).resolve()
+    identity_task = dict(task)
+    identity_task['workspace_files'] = [
+        dict(item, sha256=workspace_file_sha256(item, source_dir))
+        for item in task.get('workspace_files') or []
+    ]
+    backend = getattr(sandbox_factory, 'backend', 'e2b')
+    identity = run_identity(identity_task, model_id, name, backend)
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
     attempt_suffix = f"__retry{run_attempt}" if run_attempt else ""
-    run_name = f"{task_id}__{stamp}{attempt_suffix}"
+    run_name = f'{task_id}__{name}__{stamp}{attempt_suffix}'
     out_path = out_dir / f"{run_name}.trajectory.json"
     log_path = out_dir / f"{run_name}.run.log"
     failure_path = out_dir / f"{run_name}.failure.json"
     artifact_dir = out_dir / f"{run_name}.artifacts"
     snapshot_root = out_dir / f"{run_name}.snapshots"
-    # 简单续跑：同 task 已有成功产物且非 force 则跳过
+    raw_path = out_dir / f'{run_name}.harness.json'
+    # 只复用相同任务、模型、镜像和 harness 配置的成功结果。
     if not force:
         existing = sorted(out_dir.glob(f"{task_id}__*.trajectory.json"))
-        if existing:
-            safe_print(f"[skip] {task_id} 已有 {existing[-1].name}（加 --force 重跑）")
-            return {"path": str(existing[-1]), "skipped": True}
+        for path in reversed(existing):
+            try:
+                previous = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if previous.get('run_identity') == identity:
+                safe_print(f'[skip] {task_id} 已有同配置结果 {path.name}')
+                return {'path': str(path), 'skipped': True}
 
     out_dir.mkdir(parents=True, exist_ok=True)
     logger = TaskLogger(log_path)
@@ -949,6 +973,7 @@ def run_one_task(
     }
     artifacts_captured = False
     model_relay = None
+    harness = None
     extra_body: Dict[str, Any] = {}
     strict_params = False
     opencode_version = "1.18.16"
@@ -965,8 +990,10 @@ def run_one_task(
         envs = llm_envs()
         logger.block("MODEL_EXTRA_BODY", extra_body)
         stage = "create_sandbox"
-        sbx = create_sandbox()
+        sbx = (sandbox_factory or create_sandbox)()
         logger.log(f"sandbox_id={getattr(sbx, 'sandbox_id', None)}")
+        if backend == 'docker':
+            logger.log(sbx.probe_network())
 
         if relay_enabled():
             stage = "start_model_relay"
@@ -976,9 +1003,9 @@ def run_one_task(
         # 基于默认配置注册本次模型；切换模型不修改 opencode.json，也不重建镜像。
         stage = "sync_opencode_config"
         config = ROOT / "opencode.json"
-        if config.exists():
+        if name == 'opencode' and config.exists():
             sync_runtime_opencode_config(sbx, config, model_id, extra_body=extra_body)
-        if extra_body:
+        if name == 'opencode' and extra_body:
             version = run(sbx, "opencode --version", timeout=30, check=True)
             opencode_version = (version.stdout or "").strip()
             validate_opencode_version(opencode_version, extra_body)
@@ -1000,26 +1027,27 @@ def run_one_task(
             [item.get("path") for item in task_workspace_files],
         )
 
-        stage = "start_opencode_serve"
-        base = start_serve(sbx, workdir, envs, port)
-        stage = "inspect_opencode_tools"
-        tool_ids = safe_api_json(sbx, f"{base}/experimental/tool/ids")
-        tool_schemas = safe_api_json(
-            sbx,
-            f"{base}/experimental/tool?provider=openai&model={model_id}",
-        )
-        mcp_status = safe_api_json(sbx, f"{base}/mcp")
-        logger.block("OPENCODE_TOOL_IDS", tool_ids)
-        logger.block(
-            "OPENCODE_MODEL_TOOL_SCHEMA_IDS",
-            [item.get("id") for item in tool_schemas]
-            if isinstance(tool_schemas, list)
-            else tool_schemas,
-        )
-        logger.block("OPENCODE_MCP_STATUS", mcp_status)
-
-        stage = "create_session"
-        session = create_session(sbx, base)
+        if name == 'opencode':
+            stage = 'start_opencode_serve'
+            base = start_serve(sbx, workdir, envs, port)
+            stage = 'inspect_opencode_tools'
+            tool_ids = safe_api_json(sbx, f'{base}/experimental/tool/ids')
+            tool_schemas = safe_api_json(
+                sbx,
+                f'{base}/experimental/tool?provider=openai&model={model_id}',
+            )
+            logger.block('OPENCODE_TOOL_IDS', tool_ids)
+            logger.block('OPENCODE_MODEL_TOOL_SCHEMAS', tool_schemas)
+            logger.block(
+                'OPENCODE_MCP_STATUS', safe_api_json(sbx, f'{base}/mcp'),
+            )
+            stage = 'create_session'
+            session = create_session(sbx, base)
+        else:
+            stage = 'prepare_harness'
+            harness = HarnessClient(sbx, name, model_id, workdir, envs, run)
+            session = harness.prepare()
+        logger.block('HARNESS', harness_metadata(name))
         session_id = session["id"]
         logger.log(f"session={session_id}")
 
@@ -1050,20 +1078,26 @@ def run_one_task(
             msg = build_turn_user_message(turn)
             logger.log(f"---- TURN {idx} START | user_chars={len(msg)} ----")
             logger.block(f"TURN {idx} USER_MESSAGE", msg)
-            messages_before = fetch_messages(sbx, base, session_id)
+            messages_before = (
+                list(harness.messages) if harness is not None
+                else fetch_messages(sbx, base, session_id)
+            )
             before_ids = {message_id(item) for item in messages_before if message_id(item)}
             turn_started = time.monotonic()
             try:
-                send_turn(
-                    sbx,
-                    base,
-                    workdir,
-                    session_id,
-                    idx,
-                    msg,
-                    model_id,
-                    turn_wait_s,
-                )
+                if harness is not None:
+                    harness.send(idx, msg, turn_wait_s)
+                else:
+                    send_turn(
+                        sbx,
+                        base,
+                        workdir,
+                        session_id,
+                        idx,
+                        msg,
+                        model_id,
+                        turn_wait_s,
+                    )
             except BaseException:
                 turn_timings.append(
                     {
@@ -1077,7 +1111,10 @@ def run_one_task(
             turn_timings.append(
                 {"idx": idx, "elapsed_s": round(elapsed, 2), "status": "completed"}
             )
-            messages_after = fetch_messages(sbx, base, session_id)
+            messages_after = (
+                harness.messages if harness is not None
+                else fetch_messages(sbx, base, session_id)
+            )
             new_messages = [
                 item
                 for item in messages_after
@@ -1118,7 +1155,12 @@ def run_one_task(
             )
 
         stage = "fetch_final_messages"
-        messages = fetch_messages(sbx, base, session_id)
+        messages = (
+            harness.messages if harness is not None
+            else fetch_messages(sbx, base, session_id)
+        )
+        if harness is not None:
+            harness.save_raw(raw_path, write_sanitized_json)
         tool_usage = summarize_tool_usage(messages)
         logger.block("TOOL_USAGE_SUMMARY", tool_usage)
         stage = "download_artifacts"
@@ -1144,19 +1186,25 @@ def run_one_task(
         stage = "write_trajectory"
         trajectory = {
             "schema_version": "sandbox_trajectory.v1",
+            'run_identity': identity,
+            'harness': harness_metadata(name),
+            'harness_raw_path': str(raw_path) if harness else None,
             "run_status": "completed",
             "captured_at": datetime.now().astimezone().isoformat(),
             "log_path": str(log_path),
             "sandbox": {
+                "backend": backend,
                 "image": os.getenv("EVAL_IMAGE"),
                 "sandbox_id": getattr(sbx, "sandbox_id", None),
+                "harness": name,
+                "harness_version": HARNESS_VERSIONS[name],
                 "opencode_version": opencode_version,
             },
             "model": {"provider_id": "openai", "model_id": model_id,
                       "extra_body": extra_body, "request_params_required": strict_params},
             "model_transport": (
                 {
-                    "type": "e2b_control_relay",
+                    "type": "docker_file_relay" if backend == "docker" else "e2b_control_relay",
                     "upstream_base_url": os.getenv("EVAL_LLM_BASE_URL"),
                     "request_count": model_relay.request_count,
                     "request_audit": model_relay.request_audit(),
@@ -1241,6 +1289,12 @@ def run_one_task(
                     "capture_error": f"{type(capture_exc).__name__}: {capture_exc}",
                 }
 
+        if harness is not None:
+            diagnostics['messages'] = harness.messages
+            try:
+                harness.save_raw(raw_path, write_sanitized_json)
+            except Exception as capture_exc:
+                diagnostics['harness_capture_error'] = str(capture_exc)
         partial_messages = diagnostics.get("messages") or []
         if current_turn is not None:
             unlogged_messages = [
@@ -1252,6 +1306,9 @@ def run_one_task(
         tool_usage = summarize_tool_usage(partial_messages)
         failure = {
             "schema_version": "sandbox_trajectory_failure.v1",
+            'run_identity': identity,
+            'harness': harness_metadata(name),
+            'harness_raw_path': str(raw_path) if harness else None,
             "run_status": "failed",
             "captured_at": datetime.now().astimezone().isoformat(),
             "stage": stage,
@@ -1263,15 +1320,18 @@ def run_one_task(
                 "traceback": captured_traceback,
             },
             "sandbox": {
+                "backend": backend,
                 "image": os.getenv("EVAL_IMAGE"),
                 "sandbox_id": getattr(sbx, "sandbox_id", None) if sbx else None,
+                "harness": name,
+                "harness_version": HARNESS_VERSIONS[name],
                 "opencode_version": opencode_version,
             },
             "model": {"provider_id": "openai", "model_id": model_id,
                       "extra_body": extra_body, "request_params_required": strict_params},
             "model_transport": (
                 {
-                    "type": "e2b_control_relay",
+                    "type": "docker_file_relay" if backend == "docker" else "e2b_control_relay",
                     "upstream_base_url": os.getenv("EVAL_LLM_BASE_URL"),
                     "request_count": model_relay.request_count,
                     "last_error": model_relay.last_error,
@@ -1339,7 +1399,7 @@ def run_one_task(
             failure_path=failure_path,
             log_path=log_path,
             tool_usage=tool_usage,
-            timed_out=isinstance(exc, TurnTimeoutError),
+            timed_out=isinstance(exc, (TurnTimeoutError, HarnessTimeoutError)),
             run_attempt=run_attempt,
         ) from exc
     finally:
@@ -1403,6 +1463,11 @@ def run_task_with_timeout_retry(
 def main() -> int:
     ap = argparse.ArgumentParser(description="sandbox_task.v1 → e2b trajectory")
     ap.add_argument(
+        '--harness', choices=list(HARNESS_VERSIONS),
+        default=os.getenv('EVAL_HARNESS', 'opencode'),
+        help='选择镜像内预装的 Agent，默认 opencode',
+    )
+    ap.add_argument(
         "--tasks",
         required=True,
         help="sandbox_task.v1 的 .json 或 .jsonl",
@@ -1426,6 +1491,14 @@ def main() -> int:
         ),
     )
     args = ap.parse_args()
+    os.environ['EVAL_HARNESS'] = args.harness
+    if args.turn_wait <= 0:
+        ap.error('--turn-wait 必须为正数')
+    protocol = os.getenv('EVAL_LLM_PROTOCOL', 'openai')
+    if protocol not in ('openai', 'anthropic'):
+        ap.error('EVAL_LLM_PROTOCOL 必须是 openai 或 anthropic')
+    if args.harness == 'opencode' and protocol != 'openai':
+        ap.error('当前 OpenCode 配置仅支持 OpenAI Chat Completions 协议')
 
     tasks_path = Path(args.tasks).expanduser().resolve()
     if not tasks_path.exists():

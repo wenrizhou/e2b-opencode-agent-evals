@@ -1,0 +1,48 @@
+# 在已冻结的 OpenCode 交付物环境上预装四种 harness，运行时禁止下载安装。
+ARG NODE_IMAGE=node:22.16.0-bookworm-slim
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.7.13
+ARG BASE_IMAGE
+FROM ${NODE_IMAGE} AS node
+FROM ${UV_IMAGE} AS uv
+FROM ${BASE_IMAGE}
+
+USER root
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=uv /uv /usr/local/bin/uv
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv-pythons \
+    UV_LINK_MODE=copy \
+    LITELLM_LOCAL_MODEL_COST_MAP=true \
+    TIKTOKEN_CACHE_DIR=/opt/eval/tiktoken
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      tmux build-essential libgl1 libglib2.0-0 \
+    && uv python install 3.12.11 3.13.4 \
+    && npm install -g @anthropic-ai/claude-code@2.1.187 @openai/codex@0.142.1
+
+# 由 build_harness_image.py 从指定 commit 导出，包含 LICENSE 和 uv.lock。
+COPY harbor/ /opt/harbor/
+RUN cd /opt/harbor \
+    && uv sync --frozen --no-dev --python 3.12.11 \
+    && ln -s /opt/harbor/.venv /opt/harbor-venv \
+    && uv venv --python 3.13.4 /opt/openhands-venv \
+    && uv pip install --python /opt/openhands-venv/bin/python \
+      openhands-ai==0.56.0 jupyter==1.1.1 libtmux==0.46.2 \
+    && uv venv --python 3.12.11 /opt/dsh-venv \
+    && uv pip install --python /opt/dsh-venv/bin/python \
+      deepseek-harness-sdk==0.1.5rc1 \
+      deepseek-harness-runtime-bin==0.1.5rc1
+
+COPY harness_worker.py harness_runtime.py openhands_turn.py /opt/eval/
+COPY prepare_harness_image.py /opt/eval/
+RUN /opt/harbor-venv/bin/python /opt/eval/prepare_harness_image.py
+
+# 产物记录完整依赖清单。复现实验必须用镜像 digest，不能只依赖 tag。
+ENV UV_PYTHON_DOWNLOADS=never \
+    HF_HUB_OFFLINE=1 \
+    DISABLE_AUTOUPDATER=1 \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=true
+WORKDIR /workspace
