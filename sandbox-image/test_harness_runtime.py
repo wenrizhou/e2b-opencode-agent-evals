@@ -69,6 +69,59 @@ class HarnessRuntimeTest(unittest.TestCase):
         self.assertEqual(transcript['end_reason'], 'completed')
         self.assertEqual(transcript['efficiency']['tokens_total'], 14)
 
+    def test_claude_conversion_keeps_sequential_ids_after_skipped_event(self):
+        def step(event, index):
+            if event == 'orphan':
+                raise ValueError('Tool call event missing call_id')
+            return {'step_id': index, 'message': event}
+
+        agent = SimpleNamespace(
+            _convert_event_to_step=step,
+            _get_session_dir=lambda: Path('/saved-session'),
+        )
+
+        def convert(_directory):
+            steps = []
+            for index, event in enumerate(('first', 'orphan', 'last'), 1):
+                try:
+                    steps.append(agent._convert_event_to_step(event, index))
+                except ValueError:
+                    continue
+            return SimpleNamespace(to_json_dict=lambda: {'steps': steps})
+
+        agent._convert_events_to_trajectory = convert
+        result = worker.claude_trajectory(agent)
+        self.assertEqual([s['step_id'] for s in result['steps']], [1, 2])
+        self.assertEqual(result['steps'][-1]['message'], 'last')
+        self.assertEqual(len(result['extra']['conversion_warnings']), 1)
+        self.assertIs(agent._convert_event_to_step, step)
+
+    def test_dsh_resume_requires_matching_live_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaisesRegex(RuntimeError, '进程缺失'):
+                worker.require_dsh_session(root, 'current-session')
+            ready = root / 'dsh-server/ready.json'
+            ready.parent.mkdir()
+            ready.write_text(json.dumps({
+                'pid': 42, 'session_id': 'another-session',
+            }))
+            with self.assertRaisesRegex(RuntimeError, 'ID 不符'):
+                worker.require_dsh_session(root, 'current-session')
+            ready.write_text(json.dumps({
+                'pid': 42, 'session_id': 'current-session',
+            }))
+            with patch.object(worker.os, 'kill') as probe:
+                self.assertEqual(
+                    worker.require_dsh_session(root, 'current-session'), 42
+                )
+                probe.assert_called_once_with(42, 0)
+            with patch.object(
+                worker.os, 'kill', side_effect=ProcessLookupError
+            ):
+                with self.assertRaisesRegex(RuntimeError, '已退出'):
+                    worker.require_dsh_session(root, 'current-session')
+
     def test_dsh_preserves_tools_usage_and_error_results(self):
         events = [
             {

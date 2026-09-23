@@ -39,7 +39,9 @@ def main():
             'harness_worker.py',
             'harness_runtime.py',
             'openhands_turn.py',
+            'dsh_session.py',
             'prepare_harness_image.py',
+            'check_openhands_files.py',
         ):
             shutil.copy2(root / name, context / name)
         subprocess.run(

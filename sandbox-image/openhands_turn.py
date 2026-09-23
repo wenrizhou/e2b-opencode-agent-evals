@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+from openhands.agenthub.codeact_agent.codeact_agent import CodeActAgent
 from openhands.core.config import parse_arguments, setup_config_from_args
 from openhands.core.main import run_controller
 from openhands.events.action import MessageAction
@@ -14,6 +15,13 @@ async def main():
     request = json.loads(Path(sys.argv[1]).read_text())
     sys.argv = [sys.argv[0]]
     config = setup_config_from_args(parse_arguments())
+    # 上游固定加载 Jupyter；工具关闭时也关闭插件，避免无用内核阻塞启动。
+    if not config.get_agent_config().enable_jupyter:
+        CodeActAgent.sandbox_plugins = [
+            plugin
+            for plugin in CodeActAgent.sandbox_plugins
+            if plugin.name != 'jupyter'
+        ]
     # 使用调用方的稳定 sid，避免 CLI 用随机 jwt_secret 再次散列会话名。
     sid = request['session_id']
     if request['resume']:

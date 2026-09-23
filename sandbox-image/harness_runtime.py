@@ -45,7 +45,8 @@ def harness_metadata(name: str) -> dict:
     }
 
 
-def run_identity(task: dict, model: str, name: str) -> str:
+def run_identity(task: dict, model: str, name: str,
+                 backend: str = 'e2b') -> str:
     """任务、模型、镜像和执行配置共同决定续跑身份。"""
     spec = {
         'task': {k: v for k, v in task.items() if not k.startswith('_')},
@@ -58,6 +59,8 @@ def run_identity(task: dict, model: str, name: str) -> str:
         'output': os.getenv('EVAL_MAX_OUTPUT_TOKENS', '32768'),
         'adapter_version': 1,
     }
+    if backend != 'e2b':
+        spec['backend'] = backend
     payload = json.dumps(spec, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode()).hexdigest()
 

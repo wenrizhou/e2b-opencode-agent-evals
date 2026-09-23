@@ -247,7 +247,7 @@ def openhands_turn(request, env, root, logs, base, key):
             if provider == 'anthropic'
             else base,
             'LLM_API_KEY': key,
-            'LLM_NATIVE_TOOL_CALLING': 'false',
+            'LLM_NATIVE_TOOL_CALLING': 'true',
             'LLM_MAX_INPUT_TOKENS': str(request['context_limit']),
             'LLM_MAX_OUTPUT_TOKENS': str(request['max_output_tokens']),
             'LLM_LOG_COMPLETIONS': 'true',
@@ -293,6 +293,21 @@ def dsh_agent(request, logs):
     )
 
 
+def require_dsh_session(root, session_id):
+    # 固定 SDK 不支持重启后加载会话，续接必须使用同一存活进程。
+    ready = root / 'dsh-server/ready.json'
+    if not ready.is_file():
+        raise RuntimeError('DSH 原生会话进程缺失，停止续接')
+    state = json.loads(ready.read_text())
+    if state.get('session_id') != session_id:
+        raise RuntimeError('DSH 原生会话 ID 不符，停止续接')
+    try:
+        os.kill(state['pid'], 0)
+    except ProcessLookupError as exc:
+        raise RuntimeError('DSH 原生会话进程已退出，停止续接') from exc
+    return state['pid']
+
+
 def dsh_turn(request, env, root, logs, base, key):
     assets = ASSETS / '_dsh_assets'
     template = (assets / 'nl2repo-align-sdk.patch.yml').read_text()
@@ -311,40 +326,46 @@ def dsh_turn(request, env, root, logs, base, key):
         {
             'ANTHROPIC_API_KEY': key,
             'DSH_TELEMETRY_DISABLED': '1',
-            'DSH_PERMISSION_MODE': 'bypassPermissions',
+            'DSH_PERMISSION_MODE': 'danger-full-access',
         }
     )
+    server = root / 'dsh-server'
+    server.mkdir(exist_ok=True)
+    error = server / 'error.json'
+    pid = None
     if request['resume']:
-        sessions = root / 'dsh-home/sessions'
-        if not sessions.is_dir() or not any(sessions.rglob('*.jsonl')):
-            raise RuntimeError('DSH 持久化会话缺失，停止续接')
-    execute(
-        [
-            '/opt/dsh-venv/bin/python',
-            str(assets / 'nl2repo_dsh_runner.py'),
-            '--instruction-file',
-            str(prompt_file),
-            '--workspace',
-            request['workdir'],
-            '--dsh-home',
-            str(root / 'dsh-home'),
-            '--out-dir',
-            str(logs),
-            '--patch',
-            str(patch_file),
-            '--profile',
-            'sdk',
-            '--provider',
-            'modelbest',
-            '--model',
-            request['model'],
-            '--session-id',
-            request['session_id'],
-        ],
-        request,
-        env,
-        logs,
-    )
+        pid = require_dsh_session(root, request['session_id'])
+    else:
+        with (server / 'stderr.log').open('w') as stream:
+            process = subprocess.Popen(
+                [
+                    '/opt/dsh-venv/bin/python',
+                    '/opt/eval/dsh_session.py',
+                    str(logs / 'request.json'),
+                ],
+                cwd=request['workdir'],
+                env=env,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            pid = process.pid
+    queued = server / f'{request["turn"]}.tmp'
+    queued.write_text(json.dumps(request))
+    queued.replace(queued.with_suffix('.json'))
+    try:
+        while not (logs / 'dsh_result.json').is_file():
+            if error.is_file():
+                raise RuntimeError(json.loads(error.read_text())['error'])
+            os.kill(pid, 0)
+            time.sleep(0.2)
+    except BaseException:
+        # 单轮超时或失败时终止自己的后台进程，避免继续消耗模型请求。
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        raise
     summary = json.loads((logs / 'dsh_result.json').read_text())
     if summary.get('error') or summary.get('finish_reason') != 'completed':
         raise RuntimeError(f'DSH 未正常完成: {summary.get("finish_reason")}')
@@ -352,6 +373,38 @@ def dsh_turn(request, env, root, logs, base, key):
 
 def read_jsonl(path):
     return [json.loads(line) for line in path.read_text().splitlines() if line]
+
+
+def claude_trajectory(agent):
+    # Harbor 跳过无效事件后未重排编号；仅修复本实例，不改写上游源码。
+    original = agent._convert_event_to_step
+    count = 0
+    warnings = []
+
+    def sequential_step(event, _index):
+        nonlocal count
+        try:
+            step = original(event, count + 1)
+        except ValueError as exc:
+            warnings.append(str(exc))
+            raise
+        count += 1
+        return step
+
+    agent._convert_event_to_step = sequential_step
+    try:
+        directory = agent._get_session_dir()
+        if directory is None:
+            raise RuntimeError('Claude Code 原生会话日志缺失')
+        trajectory = agent._convert_events_to_trajectory(directory)
+    finally:
+        agent._convert_event_to_step = original
+    if trajectory is None:
+        raise RuntimeError('Claude Code 原生会话无法转换')
+    result = trajectory.to_json_dict()
+    if warnings:
+        result.setdefault('extra', {})['conversion_warnings'] = warnings
+    return result
 
 
 def convert(request, root, logs):
@@ -380,6 +433,8 @@ def convert(request, root, logs):
             model_name=request['model'],
             version=HARNESS_VERSIONS[name],
         )
+    if name == 'claude-code':
+        return claude_trajectory(agent)
     agent.populate_context_post_run(AgentContext())
     trajectory = json.loads((native / 'trajectory.json').read_text())
     if name == 'dsh':
@@ -441,7 +496,10 @@ def execute_request(request):
             payload['conversion_error'] = traceback.format_exc()
             payload.setdefault('error', payload['conversion_error'])
         # 配置和原始会话可能含凭据，宿主写盘时必须走现有脱敏器。
-        for directory in (logs, root / 'native', root / 'dsh-home/sessions'):
+        for directory in (
+            logs, root / 'native', root / 'dsh-home/sessions',
+            root / 'dsh-server',
+        ):
             for path in directory.rglob('*'):
                 if path.is_file() and path.suffix in (
                     '.json',

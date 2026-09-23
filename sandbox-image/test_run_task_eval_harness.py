@@ -99,7 +99,7 @@ class RunnerHarnessTest(unittest.TestCase):
 
         return Client
 
-    def invoke(self, fail_second=False):
+    def invoke(self, fail_second=False, sandbox_factory=None):
         diff = {'created': [], 'modified': [], 'deleted': []}
         with (
             patch.dict(
@@ -116,7 +116,9 @@ class RunnerHarnessTest(unittest.TestCase):
             patch.object(
                 target, 'HarnessClient', self.fake_client(fail_second)
             ),
-            patch.object(target, 'create_sandbox', return_value=self.sandbox),
+            patch.object(
+                target, 'create_sandbox', return_value=self.sandbox
+            ) as default_factory,
             patch.object(target, 'run'),
             patch.object(
                 target, 'capture_turn_workspace', return_value=(None, diff, {})
@@ -132,13 +134,17 @@ class RunnerHarnessTest(unittest.TestCase):
             ),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            return target.run_one_task(
+            result = target.run_one_task(
                 self.task,
                 self.root / 'output',
                 force=False,
                 turn_wait_s=20,
                 keep_sandbox=False,
+                sandbox_factory=sandbox_factory,
             )
+            if sandbox_factory is not None:
+                default_factory.assert_not_called()
+            return result
 
     def test_shared_session_withholds_later_attachments_and_redacts_raw(self):
         result = self.invoke()
@@ -153,6 +159,22 @@ class RunnerHarnessTest(unittest.TestCase):
             Path(data['harness_raw_path']).read_text(),
         )
         self.assertTrue(self.invoke()['skipped'])
+
+    def test_local_factory_does_not_create_cloud_or_reuse_cloud_result(self):
+        cloud = json.loads(Path(self.invoke()['path']).read_text())
+        self.files.clear()
+        self.calls.clear()
+        self.sandbox.probe_network = lambda: 'NETWORK_PROBE=blocked'
+
+        def factory():
+            return self.sandbox
+
+        factory.backend = 'docker'
+        result = self.invoke(sandbox_factory=factory)
+        self.assertFalse(result.get('skipped'))
+        local = json.loads(Path(result['path']).read_text())
+        self.assertEqual(local['sandbox']['backend'], 'docker')
+        self.assertNotEqual(local['run_identity'], cloud['run_identity'])
 
     def test_failure_retains_completed_turns_and_partial_messages(self):
         with self.assertRaises(target.TaskRunFailed) as raised:

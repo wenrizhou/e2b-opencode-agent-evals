@@ -9,7 +9,8 @@ reward 或 Harbor Task 目录。后续可继续使用本项目的 scoring 和 tr
 
 宿主的公共 runner 负责创建 E2B 沙箱、逐轮注入附件、采集工作区快照和脱敏。
 每道题使用一个新沙箱；同一道题的所有轮次共享工作区和原生会话。
-新 harness 的进程可以逐轮退出，下一轮从持久化会话续接；不会把未来轮次或评分标准
+Claude Code、Codex 和 OpenHands 逐轮启动并恢复原生会话；DSH 0.1.5rc1
+在同一道题内保持 SDK 进程与会话，逐轮向它发送消息。不会把未来轮次或评分标准
 放入当前提示词。不同题目、不同重试之间不共享会话。
 
 四种新 harness 在沙箱内执行，启动前只检查版本。依赖和协议适配器在构建期安装；
@@ -23,8 +24,15 @@ Harbor 只作为固定版本的协议转换、DSH provider 配置和轨迹解析
 固定版本：OpenCode `1.18.16`、Claude Code `2.1.187`、Codex `0.142.1`、
 OpenHands `0.56.0`、DSH SDK/runtime `0.1.5rc1`。
 
+OpenHands 环境固定 `chardet==5.2.0`，避免旧版 `binaryornot` 读取 DOCX
+时因编码检测结果不兼容而崩溃。构建时执行 `check_openhands_files.py`，
+检查文本识别及原生 DOCX 读取分支；工具应返回二进制文件提示，由 Agent
+使用命令行解析正文。
+
 ## 构建和选择镜像
 
+扩展镜像同时包含四种新 harness，并保留原有 OpenCode。
+运行时通过 `--harness` 选择一个入口，换题无需重新安装 harness。
 已有 OpenCode 镜像仍可运行默认 harness。其他四种需要构建扩展镜像。
 宿主构建脚本需要 Python 3.12+、Docker，以及含上述提交的本地 Harbor 仓库。
 
@@ -109,7 +117,15 @@ Viewer 继续读取普通 trajectory，原有逐轮快照和标注追加行为�
 
 切换 harness 会改变提示词、工具和会话压缩策略，应作为独立实验条件记录。
 此适配保留现有 E2B 文档/表格工具链；OpenHands 使用 LocalRuntime，
+启用原生 function calling，模型 API 必须支持工具调用；
 关闭 browsing、Jupyter、MCP、prompt extensions 和 LLM editor。
+OpenHands 0.56 默认固定加载 Jupyter 插件；适配器在关闭 Jupyter 工具时，
+同步移除该后台插件，避免无用内核阻塞 LocalRuntime 启动。
+DSH 续接检查会话 ID 和原生进程存活状态；进程丢失时明确失败，不静默重开。
+其 SDK 逐轮事件会立即保存；单轮超时后终止后台会话进程。
+Claude Code 轨迹转换时重新连续编号，上游跳过的无效事件保留警告和原始日志。
+DSH 使用 0.1.5rc1 支持的 `danger-full-access` 权限模式，
+执行范围由外层 E2B 或 Docker 沙箱隔离。
 这不等同于复现 NL2RepoBench 的环境或官方分数，也不能把不同 harness 的成绩
 直接归因于模型差异。
 
@@ -138,3 +154,62 @@ python smoke_harness.py --harness codex --turn-wait 600
 对四种新 harness 分别执行双轮冒烟后再跑批。环境探测成功或版本检查成功
 不能替代实际模型调用；本地单元测试也不能证明镜像安装、网关协议和原生会话
 在目标 E2B 环境中可用。双轮冒烟会真实创建沙箱并调用模型。
+
+## 本地 Docker 验收与迁移
+
+本地先安装 Docker CLI 和 Buildx；macOS 还需 Colima/Lima 提供 Linux 虚拟机。
+这些宿主工具可以安装在独立的 Conda 环境，harness 本体仍安装在镜像内部。
+本次本机环境为 `harness-build`，启用后可运行：
+
+```bash
+conda activate harness-build
+colima start
+docker info
+```
+
+本机 Colima 自带的 QEMU 7.0 曾导致 Claude Code 启动崩溃。
+已在专用虚拟机内切换到 QEMU 10.2.3；此改动不修改 macOS 系统或 harness 镜像。
+虚拟机重启后需要重新注册，先确认已激活 `harness-build`，再执行：
+
+```bash
+HARNESS_BINFMT_IMAGE='tonistiigi/binfmt@sha256:'\
+'400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0'
+docker --context colima run --rm --privileged --network none \
+  "$HARNESS_BINFMT_IMAGE" --uninstall qemu-x86_64
+docker --context colima run --rm --privileged --network none \
+  "$HARNESS_BINFMT_IMAGE" --install amd64
+```
+
+上述特权操作只用于专用 Colima 虚拟机内的模拟器注册。
+普通 x86 Linux 构建机不需要这一步。
+Colima 旧模拟器及重启后注册重置的说明见
+[上游问题记录](https://github.com/abiosoft/colima/issues/1613)。
+
+先用上面的 `build_harness_image.py` 构建扩展镜像，再按实际本地镜像 ID 验证：
+
+```bash
+cd sandbox-image
+python smoke_harness.py --backend docker --harness codex \
+  --image 'sha256:YOUR_LOCAL_IMAGE_ID' --turn-wait 600
+```
+
+将 `--harness` 依次换为 `claude-code`、`openhands`、`dsh` 验证其他入口。
+本地模式复用完整 runner 的逐轮附件、会话、快照、脱敏和轨迹保存。
+它使用独立的 `linux/amd64` 容器，设置 `--network none` 并实际探测出网；
+模型请求经宿主文件中继转发，真实模型凭据保留在宿主。
+轨迹标记 `sandbox.backend=docker`，不会跳过本应执行的本地验收而复用 E2B 结果。
+本地容器设置 `--ulimit core=0:0`，避免跨架构程序崩溃时生成巨大转储。
+验收结束后容器停止并保留，方便排查；不自动清理镜像或已有容器。
+此过程不创建云端 E2B 沙箱，本地通过后仍需单独验证 E2B 部署。
+
+需要把同一个构建产物传到集群时，可以先导出：
+
+```bash
+docker save --output agent-eval-harnesses.tar YOUR_LOCAL_IMAGE_TAG
+# 把文件传到目标机器后执行：
+docker load --input agent-eval-harnesses.tar
+```
+
+镜像文件保留已安装的依赖；传输后应核对文件 SHA-256 和镜像 ID。
+如果选择在集群重新构建，使用同一 Harbor commit 和基础镜像 digest；
+由于部分传递依赖仍由包管理器解析，新构建的镜像 ID 和依赖清单可能不同。

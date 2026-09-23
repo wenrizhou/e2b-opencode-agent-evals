@@ -1,4 +1,4 @@
-"""真实 E2B 双轮验收：工具、文件修改、会话记忆、附件隔离和轨迹。"""
+"""E2B 或本地 Docker 双轮验收：工具、文件、会话、附件和轨迹。"""
 
 import argparse
 import json
@@ -14,10 +14,22 @@ from run_task_eval import run_one_task
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--harness', required=True, choices=HARNESS_VERSIONS)
+    parser.add_argument('--backend', choices=('e2b', 'docker'),
+                        default='e2b')
+    parser.add_argument('--image', help='本地 Docker 验收的镜像 ID 或 digest')
     parser.add_argument('--out', type=Path, default=ROOT / 'results/smoke')
     parser.add_argument('--turn-wait', type=int, default=600)
     args = parser.parse_args()
     os.environ['EVAL_HARNESS'] = args.harness
+    sandbox_factory = None
+    if args.backend == 'docker':
+        if not args.image:
+            parser.error('本地 Docker 验收必须明确指定 --image')
+        from docker_sandbox import DockerSandbox
+
+        sandbox_factory = DockerSandbox
+        os.environ['EVAL_IMAGE'] = args.image
+        os.environ['E2B_MODEL_RELAY'] = '1'
     marker = 'MEMORY-' + uuid.uuid4().hex[:12]
     task = {
         'schema_version': 'sandbox_task.v1',
@@ -52,6 +64,7 @@ def main():
         force=True,
         turn_wait_s=args.turn_wait,
         keep_sandbox=False,
+        sandbox_factory=sandbox_factory,
     )
     trajectory = json.loads(Path(result['path']).read_text())
     reply = '\n'.join(trajectory['turn_logs'][-1]['assistant_text'])

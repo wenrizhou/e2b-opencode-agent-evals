@@ -25,20 +25,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # 由 build_harness_image.py 从指定 commit 导出，包含 LICENSE 和 uv.lock。
 COPY harbor/ /opt/harbor/
-RUN cd /opt/harbor \
+# 各环境独立缓存；失败重建时复用已下载的包和已完成的安装层。
+RUN --mount=type=cache,target=/root/.cache/uv cd /opt/harbor \
     && uv sync --frozen --no-dev --python 3.12.11 \
-    && ln -s /opt/harbor/.venv /opt/harbor-venv \
-    && uv venv --python 3.13.4 /opt/openhands-venv \
+    && ln -s /opt/harbor/.venv /opt/harbor-venv
+
+# libtmux 由 OpenHands 自身的兼容范围约束，实际版本写入 manifest。
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv venv --python 3.13.4 /opt/openhands-venv \
     && uv pip install --python /opt/openhands-venv/bin/python \
-      openhands-ai==0.56.0 jupyter==1.1.1 libtmux==0.46.2 \
-    && uv venv --python 3.12.11 /opt/dsh-venv \
+      openhands-ai==0.56.0 jupyter==1.1.1 chardet==5.2.0 \
+    && uv pip check --python /opt/openhands-venv/bin/python
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv venv --python 3.12.11 /opt/dsh-venv \
     && uv pip install --python /opt/dsh-venv/bin/python \
       deepseek-harness-sdk==0.1.5rc1 \
       deepseek-harness-runtime-bin==0.1.5rc1
 
-COPY harness_worker.py harness_runtime.py openhands_turn.py /opt/eval/
-COPY prepare_harness_image.py /opt/eval/
-RUN /opt/harbor-venv/bin/python /opt/eval/prepare_harness_image.py
+COPY harness_worker.py harness_runtime.py openhands_turn.py \
+    dsh_session.py /opt/eval/
+COPY prepare_harness_image.py check_openhands_files.py /opt/eval/
+RUN /opt/harbor-venv/bin/python /opt/eval/prepare_harness_image.py \
+    && /opt/openhands-venv/bin/python /opt/eval/check_openhands_files.py
 
 # 产物记录完整依赖清单。复现实验必须用镜像 digest，不能只依赖 tag。
 ENV UV_PYTHON_DOWNLOADS=never \

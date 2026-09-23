@@ -69,6 +69,7 @@ class HarnessClient:
             'turn': turn,
             'message': message,
             'resume': self.completed_turns > 0,
+            'timeout_seconds': timeout,
             'protocol': os.getenv('EVAL_LLM_PROTOCOL', 'openai'),
             'context_limit': int(os.getenv('EVAL_CONTEXT_LIMIT', '131072')),
             'max_output_tokens': int(

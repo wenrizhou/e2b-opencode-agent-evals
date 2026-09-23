@@ -19,7 +19,7 @@ def main():
             'mcp': False,
             'prompt_extensions': False,
             'llm_editor': False,
-            'native_tool_calling': False,
+            'native_tool_calling': True,
         },
         'dependencies': {},
     }
