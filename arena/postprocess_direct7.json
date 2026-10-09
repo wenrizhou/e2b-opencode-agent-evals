@@ -1,0 +1,15 @@
+{
+  "leaderboard": "out/direct7_first300_20260928/leaderboard/leaderboard.json",
+  "battles": ["out/direct7_first300_20260928/battles.jsonl"],
+  "run_manifest": "out/direct7_first300_20260928/run_manifest.json",
+  "tasks": "../data/14_final/tasks.jsonl",
+  "correction_labels": "../data/14_final/correction_labels_v2",
+  "judge_config": "config.json",
+  "full_archives": [
+    "out/direct6_deepseek_5min_20260923_155217/battles_full.jsonl",
+    "out/direct6_deepseek_retry_judge_20260923_183132/battles_full.jsonl",
+    "out/gemma26_incremental_20260924/battles_full.jsonl"
+  ],
+  "max_input_chars": 90000,
+  "workers": 4
+}
