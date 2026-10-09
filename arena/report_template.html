@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 体感模型榜单</title>
+<style>
+
+:root{
+  --bg:#ffffff; --panel:#f6f8fa; --panel2:#eef1f4; --line:#d0d7de;
+  --fg:#1f2328; --dim:#59636e; --dim2:#818b98;
+  --accent:#0969da; --new:#8250df; --good:#1a7f37; --warn:#9a6700; --bad:#cf222e;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+.wrap{max-width:1560px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:26px;margin:0 0 6px;letter-spacing:0}
+h2{font-size:19px;margin:40px 0 6px;display:flex;align-items:center;gap:10px}
+h2 .idx{width:24px;height:24px;border-radius:6px;background:var(--accent);color:#fff;
+  font-size:13px;display:grid;place-items:center;flex:none}
+.sub{color:var(--dim);font-size:13px;margin:0 0 16px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:20px;
+  padding:4px 12px;font-size:12px;color:var(--dim)}
+.chip b{color:var(--fg);font-weight:600}
+button,select{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);
+  border-radius:7px;padding:6px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--accent)}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px;
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.bar label{color:var(--dim);font-size:13px}
+.bar select{appearance:none;-webkit-appearance:none;padding-right:36px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%231f2328' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-size:12px 8px;background-position:right 12px center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+table{border-collapse:collapse;width:100%;font-size:13px}
+/* 数字列统一居中 + 等宽数字：列宽由表头决定，数据居中后每列都是一条整齐的竖带。
+   右对齐虽然利于比较位数，但各列内容宽度不一，整体看起来会参差。 */
+th,td{padding:8px 10px;text-align:center;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{background:var(--panel2);color:var(--dim);font-weight:600;position:sticky;top:0;z-index:2;
+  cursor:pointer;user-select:none;font-size:12px}
+th:hover{color:var(--accent)}
+th.l,td.l{text-align:left}
+tbody tr:hover{background:var(--panel2)}
+tbody tr:last-child td{border-bottom:none}
+.mono{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.name{font-weight:600}
+/* 胜率格：数字压在进度条上，整格作为一个单元居中，表头就不会飘到条形图上方 */
+.meter{position:relative;display:inline-block;width:76px;height:19px;border-radius:4px;
+  background:var(--panel2);overflow:hidden;vertical-align:middle}
+.meter i{position:absolute;left:0;top:0;height:100%;opacity:.4}
+.meter b{position:relative;z-index:1;display:block;line-height:19px;font-weight:600;
+  font-size:12px;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;font-size:10px;padding:1px 6px;border-radius:10px;margin-left:6px;
+  background:color-mix(in srgb,var(--new) 22%,transparent);color:var(--new);
+  border:1px solid color-mix(in srgb,var(--new) 45%,transparent);vertical-align:1px}
+.cibar{position:relative;height:16px;width:190px;background:var(--panel2);border-radius:3px;
+  display:inline-block;vertical-align:middle;cursor:help}
+.cibar:hover{outline:1px solid var(--accent);outline-offset:1px}
+.cibar i{position:absolute;top:6px;height:4px;background:var(--accent);opacity:.55;border-radius:2px}
+.cibar b{position:absolute;top:1px;width:3px;height:14px;background:var(--accent);border-radius:2px;
+  box-shadow:0 0 0 1px var(--panel)}
+/* 对战矩阵 */
+.mwrap{overflow:auto;max-height:82vh;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table.hm{font-size:11px;border-collapse:separate;border-spacing:0;width:auto}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:0}
+/* 表头高度要放得下最长的模型名（MiniCPM5-2.6B-0715-s1500-rc0713rc2-think，40 字符），
+   否则会被 ellipsis 截成看不出区别的前缀。 */
+table.hm thead th{height:308px;vertical-align:bottom;padding:0 0 8px;background:var(--panel2);
+  position:sticky;top:0;z-index:3}
+table.hm thead th .rot{writing-mode:vertical-rl;transform:rotate(180deg);
+  font-weight:500;font-size:11px;color:var(--dim);margin:0 auto;display:block;white-space:nowrap}
+table.hm thead th:first-child{z-index:5;left:0;text-align:left;vertical-align:bottom;
+  padding:0 12px 8px;writing-mode:horizontal-tb;min-width:330px}
+table.hm tbody th{position:sticky;left:0;z-index:2;background:var(--panel);text-align:left;
+  padding:5px 12px;font-weight:600;font-size:12px;
+  border-right:1px solid var(--line);white-space:nowrap}
+table.hm tbody tr:hover th{background:var(--panel2)}
+td.cell{width:38px;min-width:38px;height:28px;text-align:center;font-size:11px;
+  position:relative;border-right:1px solid color-mix(in srgb,var(--line) 40%,transparent)}
+td.cell.thin{background-image:repeating-linear-gradient(45deg,transparent,transparent 3px,
+  color-mix(in srgb,var(--bg) 55%,transparent) 3px,color-mix(in srgb,var(--bg) 55%,transparent) 6px)}
+td.cell.na{color:var(--dim2)}
+td.diag{background:var(--panel2)!important;color:var(--dim2)}
+.legend{display:flex;gap:14px;align-items:center;flex-wrap:wrap;color:var(--dim);font-size:12px;margin:12px 0 0}
+.grad{width:150px;height:11px;border-radius:6px;
+  background:linear-gradient(90deg,#f85149,#d29922,#8b949e,#3fb950,#238636)}
+.note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--warn);
+  border-radius:8px;padding:12px 16px;margin:14px 0;color:var(--dim);font-size:13px}
+.note b{color:var(--fg)}
+.note ol,.note ul{margin:8px 0 0;padding-left:20px}
+.note li{margin:4px 0}
+#tip{position:fixed;z-index:99;background:#fff;border:1px solid var(--accent);
+  border-radius:8px;padding:9px 12px;font-size:12px;pointer-events:none;opacity:0;
+  transition:opacity .1s;max-width:340px;box-shadow:0 6px 24px rgba(31,35,40,.18)}
+#tip .t{font-weight:600;margin-bottom:5px}
+#tip .r{display:flex;justify-content:space-between;gap:16px;color:var(--dim)}
+#tip .r b{color:var(--fg);font-variant-numeric:tabular-nums}
+.foot{color:var(--dim2);font-size:12px;margin-top:44px;border-top:1px solid var(--line);padding-top:16px}
+code{background:var(--panel2);padding:1px 5px;border-radius:4px;font-size:12px}
+
+/* Agent metadata and responsive access; shared report styling above is from text Arena. */
+.version{overflow-wrap:anywhere}.context{margin:12px 0 0;color:var(--dim);font-size:12px}
+.status{font-size:12px;color:var(--warn)}.status.ready{color:var(--good)}
+.card{overflow:auto}table{font-variant-numeric:tabular-nums}
+th button{border:0;background:none;border-radius:0;padding:0;color:inherit;font:inherit}
+.sortmark{display:inline-block;width:14px}
+.bar label{display:flex;gap:10px;align-items:center}.bar label+label{margin-left:8px}
+.cellbutton{display:block;width:100%;min-width:38px;height:28px;border:0;border-radius:0;padding:0;background:none;color:inherit;font:inherit}
+.cellbutton:hover{background:none}
+#tip{opacity:1;max-width:min(340px,calc(100vw - 24px));overflow-wrap:anywhere}
+#tip[hidden]{display:none}#tip .r b{text-align:right}
+#pairdetail{display:none}.diagnostics{min-height:60px}
+.provenance{font-size:12px;color:var(--dim);overflow-wrap:anywhere}.provenance dt{font-weight:600;margin-top:10px}.provenance dd{margin:3px 0}.hash{font-family:ui-monospace,monospace}
+details{margin:14px 0}summary{cursor:pointer;color:var(--accent)}
+button:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:600px){.wrap{padding:24px 14px 50px}.bar label{max-width:100%;flex-wrap:wrap}.bar label+label{margin-left:0}select{max-width:100%}.bar label:first-child{width:100%}}
+/* Small model pools use readable horizontal column labels. */
+table.hm.horizontal{width:100%;table-layout:fixed}
+table.hm.horizontal thead th{height:76px;padding:10px 8px;vertical-align:middle}
+table.hm.horizontal thead th:first-child{width:240px;min-width:240px;padding:10px 12px}
+table.hm.horizontal thead th .rot{writing-mode:horizontal-tb;transform:none;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
+table.hm.horizontal td.cell{min-width:80px}
+@media(max-width:1000px){table.hm.horizontal{min-width:1000px}}
+/* 体检 */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.box h3{margin:0 0 10px;font-size:13px;color:var(--dim);font-weight:600;
+  display:flex;align-items:center;gap:7px}
+.box h3 .q{width:15px;height:15px;border-radius:50%;background:var(--panel2);
+  border:1px solid var(--line);color:var(--dim);font-size:10px;display:grid;place-items:center;
+  cursor:help;flex:none}
+.met{display:flex;align-items:center;gap:9px;margin:7px 0;font-size:12px}
+.met .k{width:104px;color:var(--dim);flex:none}
+.met .t{flex:1;height:14px;background:var(--panel2);border-radius:3px;position:relative;overflow:hidden}
+.met .t i{position:absolute;left:0;top:0;height:100%;border-radius:3px}
+.met .t s{position:absolute;top:-2px;height:18px;width:2px;background:var(--dim2);opacity:.85}
+.met .v{width:74px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.pill{display:inline-block;font-size:10px;padding:1px 6px;border-radius:9px;margin-left:6px;
+  border:1px solid transparent;vertical-align:1px}
+.pill.hi{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad);
+  border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+.pill.mid{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn);
+  border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.pill.ok{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good);
+  border-color:color-mix(in srgb,var(--good) 40%,transparent)}
+.case{border:1px solid var(--line);border-radius:9px;padding:11px 13px;margin:9px 0;
+  background:var(--panel2);font-size:12px}
+.case .hd{display:flex;justify-content:space-between;gap:12px;color:var(--dim);
+  margin-bottom:7px;font-size:11px;flex-wrap:wrap}
+.case .lb{color:var(--dim);font-size:11px;margin:8px 0 2px;font-weight:600}
+.case pre{margin:0;white-space:pre-wrap;word-break:break-word;font:inherit;
+  max-height:130px;overflow:auto;color:var(--fg)}
+.case .rs{border-left:2px solid var(--bad);padding-left:9px}
+.mpick{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.mpick button{font-size:12px;padding:5px 9px}
+.hint{color:var(--dim2);font-size:11px;font-weight:400}
+/* 原始模型名有 110+ 字符且全是下划线连接，CSS 默认不在下划线处断行，直接会撑破盒子。
+   所以给它单独一个块，允许任意位置断行。 */
+.srcname{margin-top:9px;font-size:11px;color:var(--dim2)}
+.srcname code{display:block;margin-top:3px;padding:5px 7px;line-height:1.55;
+  white-space:normal;overflow-wrap:anywhere;word-break:break-all}
+
+/* Agent metric detail uses the reference report's typography and cards. */
+.diagmetric{width:100%;border:0;background:none;padding:0;text-align:left;border-radius:3px}
+.diagmetric:hover{background:var(--panel2)}
+.diagmetric .k{width:132px;line-height:1.4}.diagmetric .v{width:66px;color:var(--fg)}
+.metric-meta{font-size:11px;color:var(--dim2);margin:0 0 14px;line-height:1.6}
+.metric-meta b{color:var(--fg);font-weight:600}
+.diag-summary{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
+.recovery-value{font-size:26px;color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums;margin:8px 0}
+.recovery-value small{font-size:12px;font-weight:400;color:var(--dim)}
+.recovery-facts{display:flex;gap:8px 20px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-bottom:12px}
+#diagnostics .box{min-width:0}#diagnostics .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#diag-scope{margin-top:10px}#diag-scope p{margin:5px 0}
+@media(max-width:760px){#diagnostics .grid{grid-template-columns:1fr}.diagmetric .k{width:112px}}
+
+/* Pending sections reuse text Arena cards, hints and evidence disclosures. */
+.preview-grid{margin-top:14px}
+.pending{color:var(--dim);font-weight:600;white-space:nowrap}
+.behavior-item + .behavior-item{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.behavior-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px}
+.behavior-head .hint{margin-left:6px}
+.preview-model{overflow-wrap:anywhere;margin-bottom:10px}
+.preview-facts{display:flex;flex-wrap:wrap;gap:4px 16px;margin:7px 0;font-size:11px;color:var(--dim2)}
+.preview-facts b{color:var(--dim);font-weight:600}
+.preview-table{overflow:auto;margin-top:10px}
+.preview-table th{cursor:default;position:static}
+.preview-table th:hover{color:var(--dim)}
+.preview-table th,.preview-table td{padding:8px 7px;font-size:11px}
+.preview-table td:first-child{font-weight:600}
+.preview-grid details{font-size:12px}.preview-grid code{white-space:normal;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header>
+  <div class="top"><div><h1>Agent 体感模型榜单</h1><div class="sub version" id="version"></div></div><span id="publication" class="status"></span></div>
+  <div class="chips" id="summary"></div>
+  <div class="context" id="context"></div>
+  <div class="note" id="notice"></div>
+</header>
+<section aria-labelledby="leaderboard-title"><h2 id="leaderboard-title"><span class="idx">1</span>总榜单</h2>
+  <p class="sub">点表头排序。rating 由全部模型 Bradley-Terry 联合拟合得出。</p>
+  <div class="card"><table id="leaderboard" aria-label="模型总榜单"></table></div>
+</section>
+<section aria-labelledby="matrix-title"><h2 id="matrix-title"><span class="idx">2</span>对战矩阵</h2>
+  <p class="sub">行模型打列模型的胜率。行列都按总榜名次排，所以正常情况下<b>右上角偏绿</b>（强模型碰弱对手）、<b>左下角偏红</b>；偏离这个梯度的格子就是值得看的反常。悬停看具体胜/负/平场数。<span id="coverage"></span></p>
+  <div class="bar">
+    <label for="metric">指标<select id="metric"><option value="decisive" selected>胜率（排除平局，lmarena 口径）</option><option value="half">胜率（平局折半）</option></select></label>
+    <label for="minimum">最少场数<select id="minimum"><option value="0">不限</option><option value="10" selected>≥10</option><option value="20">≥20</option><option value="30">≥30</option><option value="50">≥50</option></select></label>
+    <label for="display">显示<select id="display"><option value="rate">胜率</option><option value="count">对战场数</option></select></label>
+  </div>
+  <div class="mwrap"><table id="matrix" class="hm" aria-label="行模型对列模型的对战矩阵"></table></div>
+  <div class="legend"><span>行模型胜率</span><span>0%</span><span class="grad"></span><span>100%</span><span>斜纹 = 场数低于阈值</span></div>
+  <div id="pairdetail" class="pairdetail" aria-live="polite"></div>
+</section>
+<section aria-labelledby="diagnostics-title">
+<h2 id="diagnostics-title"><span class="idx">3</span>模型体检</h2>
+<p class="sub">选一个模型，查看客观缺陷、执行行为与裁判理由。<b>首次运行每轮 300 秒</b>；客观缺陷越低越好，条内竖线是参评模型的中位数。<b>600 秒重试单列，不替换主统计。</b></p>
+<div class="mpick" id="mpick" aria-label="选择体检模型"></div>
+<div class="diagnostics" id="diagnostics" aria-live="polite"></div>
+<details id="diag-scope"><summary>体检口径、任务范围与批次</summary><div class="note" id="diag-policy"></div></details>
+</section>
+<section aria-labelledby="method-title"><h2 id="method-title">统计口径</h2><div id="method" class="note"></div>
+  <details><summary>数据来源与实验记录</summary><dl id="provenance" class="provenance"></dl></details>
+</section>
+<footer id="footer" class="foot"></footer>
+<noscript>请启用 JavaScript 以显示榜单数据。</noscript>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script id="data" type="application/json">__REPORT_DATA__</script>
+<script>
+'use strict';
+const D=JSON.parse(document.getElementById('data').textContent), M=D.models, S=D.summary;
+const $=id=>document.getElementById(id);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=(x,d=2)=>x==null?'NA':Number(x).toFixed(d), pct=x=>x==null?'NA':num(x*100,1)+'%', integer=x=>Number(x).toLocaleString('zh-CN');
+const time=x=>new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' UTC+8';
+const reasons={prompt_not_frozen:'裁判提示词尚未冻结',models_observing:'模型尚未全部达到挂牌条件',wide_confidence_interval:'置信区间宽于挂牌阈值',insufficient_votes:'对战数不足',insufficient_history:'累计历史检查点不足',unstable_rating:'近期评分波动较大',invalid_confidence_interval:'置信区间不可估计',separated_comparisons:'胜负关系完全分离，有限 BT 估计不存在',historical_draft_rubrics:'包含历史草稿 rubric 判定',frozen_prompt_mismatch:'冻结提示词不匹配',judge_config_mismatch:'裁判配置不匹配',criteria_config_mismatch:'评判标准配置不匹配'};
+const reasonText=xs=>(xs||[]).map(x=>reasons[x]||x).join('；');
+const confidence=num((1-D.metadata.engine_config.significance_level)*100,1).replace(/\.0$/,'')+'%';
+document.title='Agent 体感模型榜单 · '+D.version;
+$('version').textContent=D.version+' · '+D.label;
+$('publication').textContent=D.publication.ready?'挂牌检查通过':'试验榜 · Provisional';
+$('publication').classList.toggle('ready',D.publication.ready);
+$('summary').innerHTML=[['模型',S.models],['任务',S.tasks],['对战',S.battles],['平局率',pct(S.ties/S.battles)]].map(([k,v])=>`<span class="chip">${k} <b>${typeof v==='number'?integer(v):v}</b></span>`).join('');
+$('context').textContent=`榜单生成于 ${time(D.metadata.generated_at)} · 裁判 ${D.metadata.ruler.judge_model} · 评判标准 ${D.metadata.ruler.criteria_mode}`;
+$('notice').textContent=(D.publication.ready?'挂牌检查已通过。':reasonText(D.publication.reasons)+'。')+'挂牌状态不代表沙箱镜像、harness 和模型运行条件已经完成可比性验证。';
+if((D.metadata.fit_warnings||[]).includes('separated_comparisons')) $('notice').textContent+=' 当前 rating 仅为求解器诊断输出，不代表可信的质量差距。';
+function color(p){if(p==null)return 'var(--panel2)';const stops=[[0,[248,81,73]],[.35,[210,153,34]],[.5,[139,148,158]],[.65,[63,185,80]],[1,[35,134,54]]];let a=stops[0],b=stops.at(-1);for(let i=0;i<stops.length-1;i++){if(p>=stops[i][0]&&p<=stops[i+1][0]){a=stops[i];b=stops[i+1];break;}}const f=(p-a[0])/(b[0]-a[0]||1);return a[1].map((v,i)=>Math.round(v+f*(b[1][i]-v))).join(',');}
+function rates(w){const [a,b,g,d]=w,n=a+b+g+d;return {half:n?(a+(g+d)/2)/n:null,decisive:a+b?a/(a+b):null,total:n,effective:a+b};}
+const columns=[['rawRank_i','名次'],['model','模型'],['r_i','rating'],['ci','CI'],['CIWidth_i','CI 宽'],['winrate','胜率'],['decisive_winrate','净胜率'],['N_vote_i','对战数']];
+let sortKey='rawRank_i',ascending=true;
+const endpoints=M.flatMap(m=>[m.r_lower_i,m.r_upper_i]).filter(Number.isFinite),lo=Math.min(...endpoints),hi=Math.max(...endpoints);
+function ci(m){if(m.r_lower_i==null||m.r_upper_i==null)return 'NA';const scale=x=>100*(x-lo)/(hi-lo||1);return `<span class="cibar" tabindex="0" data-model="${M.indexOf(m)}" aria-label="${esc(m.model)} ${confidence} CI ${num(m.r_lower_i)} 至 ${num(m.r_upper_i)}"><i style="left:${scale(m.r_lower_i)}%;width:${scale(m.r_upper_i)-scale(m.r_lower_i)}%"></i><b style="left:calc(${scale(m.r_i)}% - 1px)"></b></span>`;}
+function drawLeaderboard(){
+  const rows=[...M].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];if(x==null)return y==null?0:1;if(y==null)return -1;const cmp=typeof x==='string'?x.localeCompare(y):Array.isArray(x)?x[0]-y[0]||x[1]-y[1]:x-y;return cmp*(ascending?1:-1);});
+  $('leaderboard').innerHTML='<thead><tr>'+columns.map(([key,label])=>`<th title="${esc(({ci:confidence+' 置信区间',winrate:'胜率（平局折半）',decisive_winrate:'胜率（排除平局）'})[key]||label)}" class="${key==='model'?'l':''}" ${key===sortKey?`aria-sort="${ascending?'ascending':'descending'}"`:''}>${key==='ci'?label:`<button data-sort="${key}">${label}<span class="sortmark">${key===sortKey?(ascending?'▲':'▼'):''}</span></button>`}</th>`).join('')+'</tr></thead><tbody>'+rows.map(m=>`<tr><td>${m.rawRank_i}</td><td class="l name">${esc(m.model)}</td><td>${num(m.r_i)}</td><td>${ci(m)}</td><td>${num(m.CIWidth_i)}</td><td><span class="meter"><i style="width:${100*m.winrate}%;background:rgb(${color(m.winrate)})"></i><b>${pct(m.winrate)}</b></span></td><td>${pct(m.decisive_winrate)}</td><td>${integer(m.N_vote_i)}</td></tr>`).join('')+'</tbody>';
+  $('leaderboard').querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.sort;ascending=k===sortKey?!ascending:['rawRank_i','model','rankSpread_i'].includes(k);sortKey=k;drawLeaderboard();});
+  $('leaderboard').querySelectorAll('[data-model]').forEach(el=>{const m=M[+el.dataset.model],w=m.outcomes;const fields=[['rating',num(m.r_i)],[confidence+' 置信区间',num(m.r_lower_i,1)+' – '+num(m.r_upper_i,1)],['区间宽度',num(m.CIWidth_i)],['可能名次范围',m.rankSpread_i?m.rankSpread_i.join('–'):'NA'],['平均对手 rating',num(m.opponent_rating,0)],['胜 / 负 / 平',w[0]+' / '+w[1]+' / '+(w[2]+w[3])],['对战数',String(m.N_vote_i)]];const content='<div class="t">'+esc(m.model)+'</div>'+fields.map(([label,value])=>'<div class="r"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('');el.onmouseenter=e=>showTip(content,e.clientX,e.clientY);el.onmousemove=e=>moveTip(e.clientX,e.clientY);el.onmouseleave=hideTip;el.onfocus=()=>{const r=el.getBoundingClientRect();showTip(content,r.left,r.bottom);};el.onblur=hideTip;});
+}
+function showTip(html,x,y){$('tip').innerHTML=html;$('tip').hidden=false;moveTip(x,y);}
+function moveTip(x,y){const t=$('tip'),r=t.getBoundingClientRect();t.style.left=Math.max(12,Math.min(x+12,innerWidth-r.width-12))+'px';t.style.top=Math.max(12,Math.min(y+12,innerHeight-r.height-12))+'px';}
+function hideTip(){$('tip').hidden=true;}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip();});
+window.addEventListener('scroll',hideTip,true);
+let selectedPair=null;
+function pairDetail(i,j){const w=D.matrix[i][j];selectedPair=[i,j];const r=rates(w);$('pairdetail').innerHTML=`<strong>${esc(M[i].model)} → ${esc(M[j].model)}</strong><div class="pairfacts"><span>胜 ${w[0]} / 负 ${w[1]}</span><span>双方都好 ${w[2]} / 双方都不好 ${w[3]}</span><span>平局折半 ${pct(r.half)}</span><span>排除平局 ${pct(r.decisive)}</span><span>总场数 ${r.total} · 非平局 ${r.effective}</span><span>rating 差 ${num(M[i].r_i-M[j].r_i)}</span></div>`;}
+function drawMatrix(){
+  $('matrix').classList.toggle('horizontal',M.length<=10);
+  const metric=$('metric').value,min=+$('minimum').value,count=$('display').value==='count';let pairs=0,low=0;
+  $('matrix').innerHTML='<thead><tr><th>行模型 胜 列模型（按名次排序）</th>'+M.map(m=>`<th><span class="rot">${m.rawRank_i}. ${esc(m.model)}</span></th>`).join('')+'</tr></thead><tbody>'+M.map((m,i)=>'<tr><th scope="row">'+m.rawRank_i+'. '+esc(m.model)+'</th>'+M.map((n,j)=>{if(i===j)return '<td class="diag">—</td>';const w=D.matrix[i][j];if(!w)return '<td class="cell na" title="没有对战记录">·</td>';const r=rates(w),p=r[metric],effective=metric==='decisive'?r.effective:r.total,isLow=effective<min;pairs++;if(isLow)low++;const label=count?integer(r.total):(p==null?'NA':num(p*100,0));return `<td style="background-color:${p==null?'var(--panel2)':`rgba(${color(p)},${isLow?0.28:0.9})`}" class="cell${isLow?' thin':''}"><button class="cellbutton" data-i="${i}" data-j="${j}" aria-label="${esc(m.model)} 对 ${esc(n.model)}：${label}">${label}</button></td>`;}).join('')+'</tr>').join('')+'</tbody>';
+  $('coverage').innerHTML=`共 ${pairs} 个对，其中 <b>${low}</b> 个场数不足 ${min}（画斜纹）。`;
+  $('matrix').querySelectorAll('button').forEach(b=>{
+    const i=+b.dataset.i,j=+b.dataset.j,w=D.matrix[i][j],r=rates(w);
+    const fields=[['胜 / 负 / 平',w[0]+' / '+w[1]+' / '+(w[2]+w[3])],['胜率（平局折半）',pct(r.half)],['胜率（排除平局）',pct(r.decisive)],['总场数',String(r.total)],['rating 差',num(M[i].r_i-M[j].r_i,1)]];
+    const content='<div class="t">'+esc(M[i].model)+' 对 '+esc(M[j].model)+'</div>'+fields.map(([label,value])=>'<div class="r"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('');
+    b.onclick=()=>pairDetail(i,j);
+    b.onmouseenter=e=>{pairDetail(i,j);showTip(content,e.clientX,e.clientY);};
+    b.onmousemove=e=>moveTip(e.clientX,e.clientY);b.onmouseleave=hideTip;
+    b.onfocus=()=>{pairDetail(i,j);const rect=b.getBoundingClientRect();showTip(content,rect.left,rect.bottom);};b.onblur=hideTip;
+  });
+  if(selectedPair)pairDetail(...selectedPair);else {outer:for(let i=0;i<M.length;i++)for(let j=i+1;j<M.length;j++)if(D.matrix[i][j]){pairDetail(i,j);break outer;}}
+}
+$('metric').onchange=drawMatrix;$('minimum').onchange=drawMatrix;$('display').onchange=drawMatrix;
+const opp=M.map(m=>m.opponent_rating),gates=D.metadata.engine_config.listing_gates;
+$('method').innerHTML=`<p><b>对战单元与范围。</b>同一任务下两个模型的完整 Agent 轨迹构成一场对战。总榜与矩阵使用经过哈希核对的同一批 ${integer(S.battles)} 场判定，涉及 ${S.tasks} 个不同任务。${esc(D.label)}。</p>
+<p><b>胜率。</b>平局折半 =（胜 + 0.5 × 平）/ 总场数；排除平局 = 胜 /（胜 + 负）。双方都好 ${integer(S.outcomes['A和B都好']||0)} 场、双方都不好 ${integer(S.outcomes['A和B都不好']||0)} 场，均按平局处理；合计 ${pct(S.ties/S.battles)}。没有非平局时，排除平局胜率记为 NA。矩阵阈值按所选口径的有效场数计算，场数显示始终为总对战数；顶部“个对”按有向矩阵格子计数，A 对 B 与 B 对 A 各计一次，不包含对角线和未对战格子；不增加实际对战数。</p>
+<p><b>判定来源。</b>裁判判定 ${integer(S.decided_by.judge||0)} 场；失败分流判定 ${integer(S.decided_by.failure_routing||0)} 场。两类均保留在原榜单的计分池内，运行结束不等于任务完成。</p>
+<p><b>评分与不确定性。</b>BT rating、${confidence} sandwich 置信区间与可能名次范围直接沿用输入榜单，没有重新拟合。分数相对于本次参赛池，不是百分制，也不能与文本体感榜直接比较。NA 表示区间不可估计；区间重叠本身不等于正式显著性检验。胜率受对手与任务构成影响；本池平均对手 rating 为 ${num(Math.min(...opp))}–${num(Math.max(...opp))}。</p>
+<p><b>可信度边界。</b>置信区间不包含裁判偏差及任务覆盖不足的全部不确定性；同一任务或轨迹参与多场对战，不代表这些场次都是独立任务样本。当前报告不提供 Agent 裁判与人工一致率结论。</p>`+(gates?`<p><b>挂牌条件。</b>至少 ${gates.min_votes} 场，CI 宽度不超过 ${gates.max_ci_width}，最近三个累计检查点相邻 rating 变化小于 ${gates.max_rating_delta_last3}；还需通过裁判与提示词等发布检查。原榜单状态保留不变。</p>`:'');
+const provenance=[['榜单版本',D.version],['判定口径',D.label],['算法',D.metadata.algorithm||'Bradley-Terry'],['提示词 SHA-256',D.metadata.ruler.prompt_sha256],['规范化对战池 SHA-256',D.metadata.battle_pool_sha256],['榜单文件',D.leaderboard_source?.path||''],['榜单文件 SHA-256',D.leaderboard_source?.sha256||''],...D.inputs.flatMap(s=>[['对战文件',s.path],['文件 SHA-256',s.sha256]]),['拟合警告',reasonText(D.metadata.fit_warnings)||'无'],['发布检查',reasonText(D.publication.reasons)||'通过']];
+$('provenance').innerHTML=provenance.map(([k,v])=>`<dt>${esc(k)}</dt><dd class="${k.includes('SHA')?'hash':''}">${esc(v)}</dd>`).join('');
+$('provenance').innerHTML+='<dt>各模型挂牌状态</dt>'+M.map(m=>'<dd>'+esc(m.model)+'：'+esc(m.status_i)+' · '+esc(reasonText(m.listing_reasons))+'</dd>').join('');
+$('footer').textContent=`HTML 导出于 ${time(D.exported_at)} · Agent Arena`;
+
+// Model diagnostics: same picker, metric bars, median markers and cards as text Arena.
+const H=D.diagnostics, pct2=x=>x==null?'NA':num(x*100,2)+'%';
+function diagnosticPill(x){
+  const labels={lower:'低于中位数',equal:'等于中位数',higher:'高于中位数'};
+  const cls={lower:'ok',equal:'',higher:'mid'};
+  return x.relation?`<span class="pill ${cls[x.relation]}">${labels[x.relation]}</span>`:'';
+}
+// Presentation only: no inferred events, judge classification or placeholder rates.
+function scoredDiagnostics(name){
+  const report=D.behavior_metrics,d=report.models[name],p=report.provenance||{};
+  const pending='<span class="pending">待计算</span>';
+  const value=(x,format=x=>esc(x))=>x==null?'NA':format(x);
+  const evidence=items=>items.length?items.map(e=>{
+    const r=e.result||{};
+    const body=`<div class="lb">裁判原句</div><pre class="rs">${esc(e.original_reason||'')}</pre><div class="lb">提取结果</div>${(r.mentions||[]).map(x=>`<div><b>${esc(report.category_labels[x.category])}</b>：${esc(x.quote)}</div>`).join('')||'<div>无七类败因提及</div>'}<div class="hint">${r.valid?'有效理由':'不计入有效理由'} · ${esc(r.reason||'')}</div><div class="lb">对战双方</div><div>${esc(e.model_a)} / ${esc(e.model_b)}</div><div class="lb">关联运行</div><code>${esc(e.run_a)}</code><br><code>${esc(e.run_b)}</code>`;
+    return `<div class="case"><div class="hd"><b>${esc(e.task_id)}${e.turn_idx?' · 第 '+e.turn_idx+' 轮':''}</b></div>${body}${e.run_file?`<div class="lb">关联首次运行</div><code>${esc(e.run_file)}</code>`:''}</div>`;
+  }).join(''):'<p class="hint">暂无可展示的判定记录。</p>';
+  const metrics=Object.entries(d.metrics).map(([key,x])=>{
+    const waiting=x.status==='pending',val=waiting?pending:value(x.rate,pct2);
+    const rank=x.rank==null?(waiting||x.participants==null?pending:'NA'):`${x.tied?'并列 ':''}${x.rank} / ${x.participants}`;
+    const ref=x.participants==null?pending:value(x.median,pct2);
+    const gap=x.participants==null?pending:value(x.delta,n=>`${n>0?'+':''}${num(n*100,2)} 个百分点`);
+    const o=x.outcomes||{};
+    const evaluable=(o.implemented||0)+(o.partial||0)+(o.not_implemented||0);
+    const ratio=(count,total)=>total?`${count} / ${total} (${pct2(count/total)})`:'NA';
+    const label=key==='steerability'?'端到端纠正成功率':x.label;
+    const firstLabel=key==='steerability'?'全部落实 / 固定轮次':key==='tool_hallucination'?'确认发生 / 可评估题目':'成功恢复 / 错误事件';
+    const coverage=key==='steerability'
+      ?`<span>已到达且可评估 <b>${waiting?pending:`${evaluable} / ${x.denominator}`}</b></span><span>条件落实率 <b>${waiting?pending:ratio(x.count,evaluable)}</b></span>`
+      :key==='tool_hallucination'
+        ?`<span>可评估覆盖 <b>${waiting?pending:ratio(x.denominator,x.expected)}</b></span><span>不可评估 <b>${waiting?pending:x.unassessable_tasks}</b> 道</span>`
+        :`<span>模型排名 <b>${rank}</b></span><span>模型间中位数 ${ref}</span><span>${diagnosticPill(x)} 差值 ${gap}</span>`;
+    const notes=key==='steerability'
+      ?`未到达 ${o.unreached||0} · 不可评估 ${o.unassessable||0} · 部分落实 ${o.partial||0} · 未落实 ${o.not_implemented||0}。端到端成绩只统计全部落实；条件落实率只看已到达且可评估轮次，各模型样本不同，不单独排名。`
+      :key==='bash_recovery'
+        ?`已识别 ${x.denominator} 个可评估命令错误 · 不可评估任务 ${x.unassessable_tasks} · 排除事件 ${x.excluded_events}。同一问题连续修正合并；与600秒整题重试不同。`
+        :`原定 ${x.expected} 道题；只认运行时明确拒绝不存在工具名的调用，每题多次也只计一次。不可评估题目不按无幻觉处理，本项不单独排名。`;
+    return `<div class="behavior-item"><div class="behavior-head"><b>${esc(label)}<span class="hint">${key==='tool_hallucination'?'越低越好':'越高越好'}</span></b>${val}</div><div class="preview-facts"><span>${firstLabel} <b>${waiting?'待计算 / 待计算':x.count+' / '+x.denominator}</b></span>${coverage}</div>${key==='bash_recovery'?`<div class="preview-facts">成功恢复所需重试次数中位数 ${waiting?pending:value(x.median_retries)}</div>`:''}<div class="hint">已处理 ${x.processed} / ${x.expected}，待计算 ${x.pending}。${notes}</div></div>`;
+  }).join('');
+  const r=d.loss_reasons,waiting=r.status==='pending';
+  const categories=Object.entries(report.category_labels).map(([key,label])=>{
+    const x=r.categories[key];return `<tr><td class="l">${esc(label)}</td><td>${waiting?pending:x.count}</td><td>${waiting?pending:value(x.rate,pct2)}</td><td>${Object.values(report.models).some(m=>m.loss_reasons.pending)?pending:value(x.baseline,pct2)}</td><td>${Object.values(report.models).some(m=>m.loss_reasons.pending)?pending:value(x.lift,n=>num(n,2)+'×')}</td></tr>`;
+  }).join('');
+  return `<div class="grid preview-grid" data-preview-model="${esc(name)}"><div class="box" id="behavior-preview"><h3>③ 执行行为</h3><div class="hint preview-model">当前模型 <b>${esc(name)}</b> · 裁判 ${esc(p.judge_model||'未记录')} · 标签 ${esc(p.label_version||'未记录')}</div>${metrics}<div class="hint diag-summary">按指定首次300秒运行统计。纠正与工具幻觉展示覆盖及描述性结果，不单独排名；命令错误恢复率的模型间中位数等权。确认没有可评估样本时显示NA。</div></div><div class="box" id="reason-preview"><h3>④ 裁判理由关键词</h3><div class="hint preview-model">当前模型 <b>${esc(name)}</b></div><div class="hint">败因提及率 = 提及该类问题的有效败局数 ÷ 有有效裁判理由的败局数；只计明确输赢的败局。</div><div class="preview-facts"><span>有效败局理由数 ${waiting?pending:r.valid_reasons}</span><span>全部败局数 ${r.total_losses}</span><span>理由覆盖率 ${waiting?pending:value(r.coverage,pct2)}</span></div><div class="hint">匹配首次运行的理由 ${r.matched_reasons} 条 · 待计算 ${r.pending} 条。</div><div class="preview-table"><table aria-label="败因提及率"><thead><tr><th class="l">原因类别</th><th>提及场数</th><th>本模型提及率</th><th>整体基准</th><th>相对倍数</th></tr></thead><tbody>${categories}</tbody></table></div><div class="hint diag-summary">一场可涉及多个类别，同类重复只计一次，总和可能超过100%。败因提及率不是实际任务缺陷发生率。</div><details><summary>统计口径与整体基准</summary><div class="case">整体基准 = 所有模型该类提及次数合计 ÷ 所有模型有效败局理由数合计，按理由记录数加权，不是模型间中位数。相对倍数 = 本模型提及率 ÷ 整体基准；基准为0时倍数显示NA。只使用双方运行均与首次清单匹配的理由；排除自动判负及无实质分析的理由，识别被评价方和否定表达。</div></details><details><summary>裁判原句、对战双方与关联轨迹</summary>${evidence(r.evidence)}</details></div></div>`;
+}
+
+function pendingDiagnostics(name){
+  if(D.behavior_metrics)return scoredDiagnostics(name);
+  const pending='<span class="pending">待计算</span>';
+  const behaviors=[
+    ['端到端纠正成功率','Steerability','越高越好','全部落实的纠正轮次 ÷ 固定纠正轮次；另列已到达且可评估轮次的条件落实率与覆盖。'],
+    ['命令错误恢复率','Bash Recovery','越高越好','成功修复的模型自身命令错误事件数 ÷ 可评估命令错误事件数。'],
+    ['工具幻觉发生率','Tool Hallucination','越低越好','出现不存在工具名调用的可评估题目数 ÷ 可评估题目数；另列全部题目的可评估覆盖。']
+  ];
+  const categories=['任务未完成','指令或纠正未落实','工具使用不当','错误恢复不足','交付物问题','内容或事实错误','执行效率低'];
+  return `<div class="grid preview-grid" data-preview-model="${esc(name)}">
+    <div class="box" id="behavior-preview"><h3>③ 执行行为 <span class="q" tabindex="0" title="按首次300秒运行的轨迹判定；三个指标独立展示，不合成总分。">?</span></h3>
+      <div class="hint preview-model">当前模型 <b>${esc(name)}</b> · 待计算</div>
+      ${behaviors.map(([label,en,direction,formula],i)=>`<div class="behavior-item">
+        <div class="behavior-head"><b>${label}<span class="hint">${direction}</span></b>${pending}</div>
+        <div class="hint">${en}</div>
+        <div class="preview-facts"><span>${i===0?'全部落实 / 固定轮次':i===2?'确认发生 / 可评估题目':'成功恢复 / 错误事件'} <b>待计算 / 待计算</b></span>${i===0?`<span>已到达且可评估 ${pending}</span><span>条件落实率 ${pending}</span>`:i===2?`<span>可评估覆盖 ${pending}</span><span>不可评估 ${pending}</span>`:`<span>模型排名 ${pending}</span><span>模型间中位数 ${pending}</span><span>高于 / 低于中位数 ${pending}</span><span>差值（百分点） ${pending}</span>`}</div>
+        ${i===1?`<div class="preview-facts"><span>成功恢复所需重试次数中位数 ${pending}</span></div>`:''}
+        <div class="hint">${formula}</div>
+      </div>`).join('')}
+      <div class="hint diag-summary">当前尚未计算；仅在以后确认没有可评估样本时显示 NA。已有胜负裁判理由不能直接作为这三个指标的判定结果。</div>
+    </div>
+    <div class="box" id="reason-preview"><h3>④ 裁判理由关键词 <span class="q" tabindex="0" title="败因提及率统计有效败局理由中的问题提及，不代表实际任务缺陷发生率。">?</span></h3>
+      <div class="hint preview-model">当前模型 <b>${esc(name)}</b> · 待计算</div>
+      <div class="hint"><b>败因提及率</b> = 提及该类问题的有效败局记录数 ÷ 本模型有有效裁判理由的败局记录数。</div>
+      <div class="preview-facts"><span>有效败局理由数 ${pending}</span><span>全部败局数 ${pending}</span><span>理由覆盖率 ${pending}</span></div>
+      <div class="preview-table"><table aria-label="败因提及率（待计算）"><thead><tr><th class="l">原因类别</th><th>提及场数</th><th>本模型提及率</th><th>整体基准</th><th>相对倍数</th></tr></thead><tbody>${categories.map(cat=>`<tr><td class="l">${cat}</td>${Array.from({length:4},()=>`<td>${pending}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="hint diag-summary">同一场可涉及多个类别，同一类别重复提及只计一次，各项比例之和可能超过 100%。<b>败因提及率不是实际任务缺陷发生率。</b></div>
+      <details><summary>统计口径与整体基准</summary><div class="case">
+        <div class="lb">整体基准（按有效理由记录数加权）</div><div>所有模型该类提及次数合计 ÷ 所有模型有效败局理由数合计；不同于客观缺陷和执行行为使用的模型间中位数。</div>
+        <div class="lb">相对倍数与覆盖率</div><div>相对倍数 = 本模型提及率 ÷ 整体基准；零基准处理规则待统计实现时明确。理由覆盖率 = 有效败局理由数 ÷ 全部败局数。</div>
+        <div class="lb">有效理由边界</div><div>只使用与当前首次 300 秒运行匹配的理由，不套用评价重试轨迹的旧理由。提取时识别被评价方并处理否定表达；自动判负且没有实质分析理由的记录不进入有效理由分母。</div>
+      </div></details>
+      <details><summary>裁判原句、对战双方与关联轨迹 · 待计算</summary><div class="case"><div class="hd"><b>${esc(name)}</b><span>待计算</span></div><div class="lb">裁判原句</div><div class="rs">待计算</div><div class="lb">对战双方 / 原因类别 / 关联轨迹</div><div>待计算 / 待计算 / 待计算</div><div class="hint">待完成运行匹配与理由提取后展示。</div></div></details>
+    </div></div>`;
+}
+function drawDiag(name){
+  const d=H.models[name],r=d.recovery;
+  const metrics=H.metric_definitions.map(def=>{
+    const x=d.metrics[def.key],ref=H.medians[def.key];
+    const all=Object.values(H.models).map(v=>v.metrics[def.key].rate||0);
+    const scale=Math.max(.12,Math.max(...all)*1.15,(ref||0)*1.5);
+    const fill=x.relation==='higher'?'var(--bad)':x.relation==='lower'?'var(--good)':'var(--dim2)';
+    const rank=x.rank==null?'NA':`${x.tied?'并列 ':''}${x.rank} / ${x.participants}`;
+    const gap=x.delta==null?'':`${x.delta>0?'+':''}${num(x.delta*100,2)} 个百分点`;
+    return `<div class="met diagmetric" data-metric="${def.key}" tabindex="0" aria-label="${esc(def.label)} ${pct2(x.rate)}">
+      <span class="k">${esc(def.label)}</span><span class="t"><i style="width:${x.rate==null?0:100*x.rate/scale}%;background:${fill}"></i>
+      ${ref==null?'':`<s style="left:calc(${100*ref/scale}% - ${ref?1:0}px)"></s>`}</span><span class="v">${pct2(x.rate)}</span></div>
+      <div class="metric-meta"><b>${x.count} / ${x.denominator}</b> 道 · 排位 <b>${rank}</b> · 中位数 ${pct2(ref)} ${diagnosticPill(x)}<br>与中位数相差 ${gap||'NA'}。</div>`;
+  }).join('');
+  const relations=Object.values(d.metrics).reduce((a,x)=>(a[x.relation]=(a[x.relation]||0)+1,a),{});
+  $('diagnostics').innerHTML=`<div class="grid">
+    <div class="box"><h3>① 客观缺陷 <span class="q" tabindex="0" title="按任务统计首次300秒运行的终止错误；中间已恢复工具错误不计入。竖线是模型等权中位数；排位越小越好，完全相同比例并列。">?</span></h3>
+      ${metrics}<div class="hint diag-summary">已有结果 <b>${d.n} / ${d.expected}</b> 道，缺失 ${d.missing} 道；运行完成 ${d.completed} 道，失败 ${d.failed} 道。<br>
+      ${relations.lower||0} 项低于中位数 · ${relations.equal||0} 项持平 · ${relations.higher||0} 项高于中位数。<br>异常来自模型执行、服务配置或采集链路，不等于模型能力缺陷总分。</div></div>
+    <div class="box"><h3>② 重试恢复情况 <span class="q" tabindex="0" title="只看首次超时后对应的首个600秒自动重试。分母是实际重试任务数，不是全部任务；不进入主榜或主要体检。">?</span></h3>
+      <div class="hint">600 秒 / 轮 · 独立统计</div>
+      <div class="recovery-value">${pct2(r.rate)} <small>重试运行完成率</small></div>
+      <div class="recovery-facts"><span>实际重试 <b>${r.attempted}</b> 道</span><span>运行完成 <b>${r.completed}</b> 道</span><span>仍然失败 <b>${r.failed}</b> 道</span></div>
+      <div class="met"><span class="k">重试完成</span><span class="t"><i style="width:${100*(r.rate||0)}%;background:var(--good)"></i></span><span class="v">${r.completed} / ${r.attempted}</span></div>
+      <div class="hint" style="margin-top:12px">首次执行超时 ${r.eligible} 道，其中 ${r.not_retried} 道没有匹配到本轮自动重试。没有重试时记为 NA。<br><br><b>运行完成不等于任务做成。</b>这里只统计重试记录是否 completed，不判断回答质量或文件交付是否合格；重试完成不会抹掉主要体检中的首次失败。</div>
+    </div>
+    </div>
+    ${d.missing?`<details><summary>缺失运行记录 · ${d.missing} 道</summary><div class="case">${d.missing_tasks.map(esc).join('<br>')}</div></details>`:''}`;
+  $('diagnostics').insertAdjacentHTML('beforeend',pendingDiagnostics(name));
+  $('mpick').querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.model===name);b.setAttribute('aria-pressed',String(b.dataset.model===name));});
+  $('diagnostics').querySelectorAll('[data-metric]').forEach(b=>{
+    const x=d.metrics[b.dataset.metric],def=H.metric_definitions.find(z=>z.key===b.dataset.metric);
+    const tip=`<div class="t">${esc(def.label)}</div><div>${esc(def.help)}</div><div class="r"><span>失败任务 / 已有结果</span><b>${x.count} / ${x.denominator}</b></div><div class="r"><span>模型中位数</span><b>${pct2(x.median)}</b></div><div class="hint">仅为描述性比较，不代表统计显著性。</div>`;
+    b.onmouseenter=e=>showTip(tip,e.clientX,e.clientY);b.onmousemove=e=>moveTip(e.clientX,e.clientY);b.onmouseleave=hideTip;
+    b.onfocus=()=>{const z=b.getBoundingClientRect();showTip(tip,z.left,z.bottom);};b.onblur=hideTip;
+  });
+}
+function initDiagnostics(){
+  if(!H){$('diagnostics').innerHTML='<div class="note">未提供与当前榜单绑定的首次运行统计；体检数据尚未加载。</div>';$('diag-scope').hidden=true;return;}
+  $('mpick').innerHTML=M.map(m=>`<button data-model="${esc(m.model)}" aria-pressed="false">${m.rawRank_i}. ${esc(m.model)}</button>`).join('');
+  $('mpick').querySelectorAll('button').forEach(b=>b.onclick=()=>drawDiag(b.dataset.model));
+  const a=H.battle_audit,p=H.policy;
+  $('diag-policy').innerHTML=`<p><b>统计分母。</b>每个模型在 ${H.task_count} 道范围任务中有终态结果的首次300秒运行数；缺失不算成功或失败。每任务只计一次终止错误。各指标越低越好，按精确比例排名；模型等权中位数，不把全部模型任务混合计算。</p>
+  <p><b>主榜一致性。</b>主榜与体检采用同一运行清单。总榜保留原有已调度组合：相同完成轨迹复用裁判判定，首次超时沿用自动判负/双方都不好规则；其他异常跳过总榜但进入体检。完成状态不保证答案质量。</p>
+  <p><b>本次重建。</b>保留 ${a.retained||0} 场，改用首次结果分流 ${a.rerouted||0} 场；排除题目 ${a.excluded_task||0} 场，其他失败跳过 ${a.non_timeout_failure||0} 场，缺运行 ${a.missing_run||0} 场，需重新裁判未纳入 ${a.needs_judge||0} 场。没有新增模型运行或裁判请求。</p>
+  <p><b>排除任务。</b>${Object.entries(p.excluded_tasks).map(([k,v])=>esc(k)+'：'+esc(v)).join('<br>')||'无'}</p>
+  <p><b>待核查任务。</b>${Object.entries(p.flagged_tasks).map(([k,v])=>esc(k)+'：'+esc(v)).join('<br>')||'无'}</p>
+  ${p.notes.map(n=>`<p>${esc(n)}</p>`).join('')}
+  <div class="srcname">指定运行目录${Object.entries(p.source_directories).map(([m,v])=>`<div>${esc(m)}<code>${esc(v)}</code></div>`).join('')}</div>`;
+  drawDiag(M[M.length-1].model);
+}
+initDiagnostics();
+
+drawLeaderboard();drawMatrix();
+</script>
+</body>
+</html>
