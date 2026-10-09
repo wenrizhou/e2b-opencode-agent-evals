@@ -280,14 +280,65 @@ class PostprocessTests(unittest.TestCase):
         self.assertEqual(cat['baseline'],.25);self.assertEqual(cat['lift'],4)
         self.assertIsNone(a['categories']['content_error']['lift'])
 
-    def test_cache_reuses_success_retries_errors_and_rejects_signature_drift(self):
-        job=self.job('steerability',payload={'user_message':'correct it'});job['prompt']='judge';job['prompt_sha256']='p'
+    def judged(self,job):
         calls=[]
         def judge(prompt):calls.append(prompt);return {'content':json.dumps({'outcome':'implemented','reason':'fixed'}),'usage':{}}
-        first=self.p.execute_jobs([job],self.root,signature='s',judge=judge)
-        self.p.execute_jobs([job],self.root,signature='s',judge=judge)
+        return calls,judge
+
+    def steer_job(self,model='A',sha='p'):
+        job=self.job('steerability',model=model,payload={'user_message':'correct it'});job['prompt']='judge';job['prompt_sha256']=sha
+        return job
+
+    def test_cache_reuses_success_and_survives_signature_drift(self):
+        job=self.steer_job();calls,judge=self.judged(job)
+        first=self.p.execute_jobs([job],self.root,signature='s',judge=judge,judge_model='m')
+        self.p.execute_jobs([job],self.root,signature='s',judge=judge,judge_model='m')
+        again=self.p.execute_jobs([job],self.root,signature='different',judge=judge,judge_model='m')
         self.assertEqual(len(calls),1);self.assertEqual(first[job['id']]['outcome'],'implemented')
-        with self.assertRaises(ValueError):self.p.execute_jobs([job],self.root,signature='different',judge=judge)
+        self.assertEqual(again[job['id']]['outcome'],'implemented')
+
+    def test_prompt_hash_change_recomputes_only_that_job(self):
+        a=self.steer_job('A');b=self.steer_job('B');calls,judge=self.judged(a)
+        self.p.execute_jobs([a,b],self.root,signature='s',judge=judge,judge_model='m');self.assertEqual(len(calls),2)
+        b2=self.steer_job('B',sha='changed')
+        self.p.execute_jobs([a,b2],self.root,signature='s2',judge=judge,judge_model='m');self.assertEqual(len(calls),3)
+
+    def test_other_judge_model_does_not_reuse_cache(self):
+        job=self.steer_job();calls,judge=self.judged(job)
+        self.p.execute_jobs([job],self.root,signature='s',judge=judge,judge_model='m1')
+        self.p.execute_jobs([job],self.root,signature='s',judge=judge,judge_model='m2')
+        self.assertEqual(len(calls),2)
+
+    def test_legacy_rows_without_judge_model_are_reused_only_when_declared(self):
+        job=self.steer_job();calls,judge=self.judged(job)
+        row=dict(signature='old',job_id=job['id'],prompt_sha256='p',status='ok',result={'outcome':'implemented','reason':'fixed'})
+        (self.root/'judgments.jsonl').write_text(json.dumps(row)+'\n')
+        self.p.execute_jobs([job],self.root,signature='s',judge=judge,judge_model='m');self.assertEqual(len(calls),1)
+        calls.clear()
+        (self.root/'judgments.jsonl').write_text(json.dumps(row)+'\n')
+        result=self.p.execute_jobs([job],self.root,signature='s',judge=judge,judge_model='m',legacy_judge_model='m')
+        self.assertEqual(calls,[]);self.assertEqual(result[job['id']]['outcome'],'implemented')
+
+    def test_new_model_only_judges_its_own_jobs(self):
+        a=self.steer_job('A');calls,judge=self.judged(a)
+        self.p.execute_jobs([a],self.root,signature='s1',judge=judge,judge_model='m')
+        new=self.steer_job('NEW')
+        result=self.p.execute_jobs([a,new],self.root,signature='s2',judge=judge,judge_model='m')
+        self.assertEqual(len(calls),2);self.assertEqual(set(result),{a['id'],new['id']})
+
+    def test_run_failures_are_reported_separately_and_extend_coverage(self):
+        jobs=[self.job('loss_reasons',suffix='1'),self.job('loss_reasons',suffix='2')]
+        results={jobs[0]['id']:{'valid':True,'mentions':[{'category':'task_incomplete','quote':'q'}],'reason':'r'},
+                 jobs[1]['id']:{'valid':True,'mentions':[],'reason':'r'}}
+        failed={'A':[dict(battle_uid='u1',task_id='t',opponent='B',stage='turn_1',error_type='TurnTimeoutError',loser_run='f.json'),
+                     dict(battle_uid='u2',task_id='t',opponent='B',stage='turn_2',error_type='TurnTimeoutError',loser_run='g.json')]}
+        out=self.p.aggregate(['A'],jobs,results,{'A':5},failed)['models']['A']['loss_reasons']
+        self.assertEqual(out['valid_reasons'],2);self.assertEqual(out['categories']['task_incomplete']['rate'],.5)
+        self.assertEqual(out['run_failures']['count'],2);self.assertEqual(out['run_failures']['rate'],.4)
+        self.assertEqual(out['run_failures']['stages'],{'turn_1':1,'turn_2':1})
+        self.assertEqual(out['judge_reason_coverage'],.4);self.assertEqual(out['coverage'],.8)
+        without=self.p.aggregate(['A'],jobs,results,{'A':5})['models']['A']['loss_reasons']
+        self.assertEqual(without['run_failures']['count'],0);self.assertEqual(without['coverage'],.4)
 
     def test_secrets_are_removed_before_archive_and_errors_do_not_leak(self):
         job=self.job('steerability');job['prompt']='safe';job['prompt_sha256']='p'

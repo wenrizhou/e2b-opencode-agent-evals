@@ -316,7 +316,7 @@ def validate_answer(kind, answer, payload):
     raise ValueError('unknown metric')
 
 
-def aggregate(models, jobs, results, total_losses):
+def aggregate(models, jobs, results, total_losses, run_failures=None):
     out=dict(schema_version='agent_arena_behavior.v1',models={},medians={},category_labels=CATEGORIES)
     for model in models:
         dest=out['models'][model]=dict(metrics={})
@@ -328,9 +328,13 @@ def aggregate(models, jobs, results, total_losses):
             if kind=='loss_reasons':
                 valid=[r for _,r in done if r.get('valid')]
                 counts=Counter(cat for r in valid for cat in {x['category'] for x in r['mentions']})
+                failed=(run_failures or {}).get(model,[])
                 dest['loss_reasons']=dict(status='pending' if pending else 'complete',valid_reasons=len(valid),
                     total_losses=total_losses[model],pending=pending,matched_reasons=len(group),
-                    coverage=len(valid)/total_losses[model] if not pending and total_losses[model] else None,
+                    run_failures=dict(count=len(failed),rate=len(failed)/total_losses[model] if total_losses[model] else None,
+                                      stages=dict(Counter(f['stage'] for f in failed)),evidence=failed),
+                    judge_reason_coverage=len(valid)/total_losses[model] if not pending and total_losses[model] else None,
+                    coverage=(len(valid)+len(failed))/total_losses[model] if not pending and total_losses[model] else None,
                     categories={k:dict(count=counts[k],rate=counts[k]/len(valid) if valid and not pending else None,
                                        baseline=None,lift=None) for k in CATEGORIES},evidence=evidence)
                 continue
@@ -402,23 +406,25 @@ def failure_code(stage, exc):
             'archive':'result could not be sanitized'}[stage]
 
 
-def execute_jobs(jobs, out, *, signature, judge=None, workers=1, limit=None):
-    """Append every attempt; cache only validated success. Hold one writer lock."""
+def execute_jobs(jobs, out, *, signature, judge=None, workers=1, limit=None, judge_model=None, legacy_judge_model=None):
+    """Append every attempt; cache only validated success. Hold one writer lock.
+
+    A cached row is reused only when its (job_id, prompt_sha256, judge_model) equals a current job's;
+    every other row is ignored, so new models only trigger judge calls for their own new jobs.
+    Rows written before judge_model existed count as legacy_judge_model (None: never reused).
+    """
     out=Path(out);out.mkdir(parents=True,exist_ok=True)
     with (out/'.lock').open('a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise ValueError('postprocess output is already in use') from None
-        marker=out/'signature.json'
-        if marker.exists() and read_json(marker)!=dict(signature=signature):
-            raise ValueError('inputs/judge/prompt changed; use a fresh output directory')
-        atomic_text(marker,dumps(dict(signature=signature)))
+        atomic_text(out/'signature.json',dumps(dict(signature=signature)))
         archive=out/'judgments.jsonl'
         by_id={j['id']:j for j in jobs};results={}
         if archive.exists():
             for row in read_rows(archive):
-                if row.get('signature')!=signature:raise ValueError('cache signature mismatch')
-                job=by_id.get(row['job_id'])
-                if not job or row.get('prompt_sha256')!=job.get('prompt_sha256'):raise ValueError('cache job mismatch')
+                job=by_id.get(row.get('job_id'))
+                if not job or row.get('prompt_sha256')!=job.get('prompt_sha256'):continue
+                if row.get('judge_model',legacy_judge_model)!=judge_model:continue
                 if row['status']=='ok':
                     results[row['job_id']]=validate_answer(job['kind'],row['result'],job['payload'])
         for j in jobs:
@@ -427,7 +433,7 @@ def execute_jobs(jobs, out, *, signature, judge=None, workers=1, limit=None):
         if limit is not None:todo=todo[:limit]
         if judge is None:return results
         def run(job):
-            row=dict(signature=signature,job_id=job['id'],prompt_sha256=job['prompt_sha256'],
+            row=dict(signature=signature,job_id=job['id'],prompt_sha256=job['prompt_sha256'],judge_model=judge_model,
                      created_at=datetime.now(timezone.utc).isoformat())
             stage='request'
             try:
@@ -630,10 +636,11 @@ def build_plan(spec_path, *, leaderboard=None, battles=None, kinds=None):
                 choice=raw.get('run_choice',{}).get(side,{})
                 if not run or choice.get('file')!=run['file'] or (choice.get('sha256') and choice['sha256']!=run['sha256']):
                     raise ValueError('battle pool must carry matching first-run provenance for both sides')
-    losses=Counter();reason_audit=Counter()
+    losses=Counter();reason_audit=Counter();run_failures={m:[] for m in models}
     if 'loss_reasons' in selected_kinds:
         pool=load_pool(battle_paths)
         originals={r['uid']:r for r in pool.records}
+        raw_runs={raw['uid']:raw.get('run_choice',{}) for path in battle_paths for raw in read_rows(path) if raw.get('uid')}
         candidates={}
         archive_paths=[(spec_path.parent/p).resolve() for p in spec.get('full_archives',[])]
         for path in [*battle_paths,*archive_paths]:
@@ -650,7 +657,15 @@ def build_plan(spec_path, *, leaderboard=None, battles=None, kinds=None):
             losses[model]+=1
             full=candidates.get(battle['uid'])
             if not full:
-                reason_audit['unmatched_or_no_substantive_source']+=1
+                loser_run=raw_runs.get(battle['uid'],{}).get(side,{})
+                winner_run=raw_runs.get(battle['uid'],{}).get('a' if side=='b' else 'b',{})
+                if loser_run.get('status')=='failed' and loser_run.get('category')=='turn_timeout' and winner_run.get('status')=='completed':
+                    run_failures[model].append(dict(battle_uid=battle['uid'],task_id=battle['task_id'],
+                        opponent=battle['model_'+('a' if side=='b' else 'b')],stage=loser_run.get('stage'),
+                        error_type=loser_run.get('error_type'),loser_run=loser_run.get('file'),
+                        loser_run_sha256=loser_run.get('sha256')))
+                    reason_audit['run_failure_timeout']+=1
+                else:reason_audit['unmatched_or_no_substantive_source']+=1
                 continue
             add('loss_reasons',model,battle['task_id'],dict(reason=full['reason'],loser_side=side,
                 outcome=battle['outcome']),dict(battle_uid=battle['uid'],model_a=battle['model_a'],model_b=battle['model_b'],
@@ -659,7 +674,7 @@ def build_plan(spec_path, *, leaderboard=None, battles=None, kinds=None):
     fingerprints={str(p):digest(p.read_bytes()) for p in paths}
     endpoint_hash=digest(os.environ.get(judge_cfg['base_url_env'],'').strip().encode())
     signature=digest(dict(inputs=fingerprints,judge=judge_cfg,endpoint_sha256=endpoint_hash,jobs=[(j['id'],j['prompt_sha256'],j.get('result')) for j in jobs]))
-    return dict(jobs=jobs,models=models,total_losses={m:losses[m] for m in models},judge_cfg=judge_cfg,
+    return dict(jobs=jobs,models=models,total_losses={m:losses[m] for m in models},run_failures=run_failures,judge_cfg=judge_cfg,
         workers=int(spec.get('workers',4)),signature=signature,report_path=str(report_path),battle_paths=[str(p) for p in battle_paths],
         kinds=list(selected_kinds),
         provenance=dict(inputs=fingerprints,judge_model=judge_cfg['model'],
@@ -670,7 +685,7 @@ def build_plan(spec_path, *, leaderboard=None, battles=None, kinds=None):
 
 
 def publish_summary(plan, results, out):
-    summary=aggregate(plan['models'],plan['jobs'],results,plan['total_losses'])
+    summary=aggregate(plan['models'],plan['jobs'],results,plan['total_losses'],plan.get('run_failures'))
     if 'loss_reasons' not in plan.get('kinds',KINDS):
         for model in summary['models'].values():
             model['loss_reasons'].update(status='pending',coverage=None)
@@ -694,6 +709,7 @@ def main(argv=None):
     parser.add_argument('--battles',type=Path,nargs='+')
     parser.add_argument('--run',action='store_true',help='call configured judge; default is offline plan/aggregate')
     parser.add_argument('--kinds', nargs='+', choices=KINDS, default=list(KINDS), help='metric kinds to build; defaults to all')
+    parser.add_argument('--legacy-judge-model',help='judge model that produced cache rows written before rows recorded judge_model')
     parser.add_argument('--limit',type=int,help='maximum new requests in this invocation; rerun resumes')
     parser.add_argument('--export-html',type=Path,help='refresh existing HTML using results; never refits leaderboard')
     parser.add_argument('--diagnostics',type=Path,help='existing objective diagnostics for HTML refresh')
@@ -716,7 +732,8 @@ def main(argv=None):
         args.out.mkdir(parents=True,exist_ok=True)
         # Cache validates the immutable signature before any output replacement.
         judge=(lambda prompt:call_judge(prompt,cfg=plan['judge_cfg'],base_url=credentials[0],api_key=credentials[1])) if credentials else None
-        results=execute_jobs(plan['jobs'],args.out,signature=plan['signature'],judge=judge,workers=plan['workers'],limit=args.limit)
+        results=execute_jobs(plan['jobs'],args.out,signature=plan['signature'],judge=judge,workers=plan['workers'],limit=args.limit,
+                             judge_model=plan['judge_cfg']['model'],legacy_judge_model=args.legacy_judge_model)
         public_plan={k:v for k,v in plan.items() if k not in ('jobs','judge_cfg')}
         public_plan['jobs']=[{k:v for k,v in j.items() if k not in ('payload','prompt')} for j in plan['jobs']]
         atomic_text(args.out/'plan.json',json.dumps(safe(public_plan),ensure_ascii=False,indent=2)+'\n')
