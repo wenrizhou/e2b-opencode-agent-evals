@@ -2,6 +2,10 @@
 
 一个便携、无需安装第三方运行时依赖的 `sandbox_trajectory.v1` 双轨迹对比与 Rubric 标注页面。
 
+将 Arena 正常对战导出为新标注页面使用的 `trajectory_work_order.v1` JSONL 和 ZIP，见
+[工单导出与逐字段映射](docs/WORK_ORDER_EXPORT.md)。导出器为 `export_work_orders.py`，
+与本页 `server.py` 直接加载原始轨迹的入口分开。
+
 它同时读取两个具有相同 `task_id` 的独立运行，分别使用各自的 trajectory、逐轮
 snapshots 和 task_assets，按轮展示共享 Query、两个模型的 Assistant 回复和文件结果。
 
