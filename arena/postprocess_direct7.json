@@ -5,6 +5,7 @@
   "tasks": "../data/14_final/tasks.jsonl",
   "correction_labels": "../data/14_final/correction_labels_v2",
   "judge_config": "config.json",
+  "reason_taxonomy": "reason_taxonomy_v2.json",
   "full_archives": [
     "out/direct6_deepseek_5min_20260923_155217/battles_full.jsonl",
     "out/direct6_deepseek_retry_judge_20260923_183132/battles_full.jsonl",

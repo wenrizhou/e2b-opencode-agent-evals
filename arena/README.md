@@ -1,5 +1,18 @@
 # 多轮 Agent 体感 Arena
 
+当前功能与文件职责见 [FILE_GUIDE.md](FILE_GUIDE.md)，区分日常入口、内部模块、历史研究工具、
+测试及运行产物。下方标注 2026-09 日期的进度、18 模型规划和“未编写”目录属于历史记录；
+当前操作以文件导航及其链接的接入、榜单和报告手册为准。
+
+新模型从已部署服务接入榜单的统一入口：[`add_model.py`](add_model.py)。支持预览、
+轨迹生成、增量对战、全榜重算、现有详细指标及自动评测报告，见 [ADD_MODEL.md](ADD_MODEL.md)。
+
+独立分类评测报告使用 [`export_category_report.py`](export_category_report.py)，见
+[MODEL_REPORT.md](MODEL_REPORT.md)。配置二级分类后，报告先完成案例与赛道分析，再生成
+综合解读；核心结论以整体概括开头，赛道观察融入结论，不另增维度文字章节。
+已有案例按精确缓存复用，新增赛道分析及依赖它的综合解读需补充生成；省略
+`--run-analysis` 只做离线导出，不会发起模型请求。
+
 > **2026-09-20 小样本链路验证完成**：复用 Qwen3.6 与 DeepSeek 在 3 道相同题上的
 > 6 条轨迹，完成真实裁判判分、三层归档和 BT 榜单导出，3 场均判 DeepSeek 获胜。
 > 原始 BT 核心未修改；全胜结果的无效置信区间与排名区间已标为不可用，保留原始分数，
@@ -30,7 +43,7 @@
 - 题集：`data/14_final/tasks.jsonl`，**138 条 / 422 轮**（2026-09-18 两轮清理，148 → 138，
   详见 `out/unsolvable_tasks_A_B.md` + `out/unsolvable_tasks_C_D.md`）
 - 参赛：tigan v0 榜上的全部 18 个模型（9 家族 × think/nothink，0.6B–4B）
-- 裁判：`gemini-3.1-pro-preview`
+- 裁判（验证阶段）：`deepseek-v4.1-flash`
 - 目标场次：7,200
 
 > **这套榜单和文本体感榜是两把尺子，名次不应该期待一致** —— 一个量「话说得好不好」，

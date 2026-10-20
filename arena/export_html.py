@@ -51,13 +51,14 @@ def build_data(report: dict, paths: list[Path], *, version: str, label: str) -> 
             totals[i][result] += 1
             opponent_sum[i] += rows[j]["r_i"]
     models = []
+    new_model = meta.get("run_policy", {}).get("incremental_model")
     for i, row in enumerate(rows):
         if row["N_vote_i"] != sum(totals[i]):
             raise ValueError("leaderboard vote count does not match battle pool")
         if not math.isfinite(row["r_i"]):
             raise ValueError("non-finite leaderboard rating")
         wr, decisive = rates(totals[i])
-        models.append({**row, "outcomes": totals[i], "winrate": wr,
+        models.append({**row, "is_new": row["model"] == new_model, "outcomes": totals[i], "winrate": wr,
                        "decisive_winrate": decisive,
                        "opponent_rating": opponent_sum[i] / sum(totals[i])})
     outcomes = Counter(r["outcome"] for r in pool.records)
@@ -87,12 +88,36 @@ def attach_behavior_metrics(data: dict, metrics: dict) -> None:
     data["behavior_metrics"] = metrics
 
 
+def attach_dimensions(data: dict, paths: list[Path], *, tasks_path: Path,
+                      classification_path: Path, taxonomy_path: Path | None = None) -> None:
+    from dimension_leaderboard import build_dimension_data
+    pool = load_pool(paths)
+    dimensions = build_dimension_data(pool.records, data["models"], tasks_path=tasks_path,
+                                      classification_path=classification_path, taxonomy_path=taxonomy_path)
+    if dimensions["battle_pool_sha256"] != data["metadata"]["battle_pool_sha256"]:
+        raise ValueError("dimensions must match the exact leaderboard battle pool")
+    data["dimensions"] = dimensions
+
+
+def dimension_section(data: dict, *, numbered: bool = False) -> str:
+    if not data.get("dimensions"):
+        return ""
+    section = Path(__file__).with_name("dimension_section.html").read_text(encoding="utf-8")
+    section = section.replace("__DIMENSION_NUMBERED_CLASS__", "dim-numbered" if numbered else "")
+    for number, name in enumerate(("RANKING", "LEADERS", "ABILITIES"), start=3):
+        badge = f'<span class="idx">{number}</span>' if numbered else ""
+        section = section.replace(f"__DIMENSION_{name}_NUMBER__", badge)
+    return section
+
+
 def render_html(data: dict) -> str:
     # Escape HTML parser delimiters, including a model/version containing </script>.
     embedded = json.dumps(data, ensure_ascii=False, allow_nan=False).replace("&", "\\u0026").replace(
         "<", "\\u003c").replace(">", "\\u003e").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     template = Path(__file__).with_name("report_template.html").read_text(encoding="utf-8")
-    return template.replace("__REPORT_DATA__", embedded)
+    return (template.replace("__DIMENSION_SECTION__", dimension_section(data, numbered=True))
+            .replace("__DIAGNOSTICS_SECTION_NUMBER__", "6" if data.get("dimensions") else "3")
+            .replace("__REPORT_DATA__", embedded))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -104,10 +129,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--label", default="", help="human-readable pool label")
     parser.add_argument("--diagnostics", type=Path, help="first-run diagnostics bound to this exact battle pool")
     parser.add_argument("--behavior-metrics", type=Path, help="post-leaderboard judge metrics for this exact pool")
+    parser.add_argument("--tasks", type=Path, help="original evaluated tasks, required with --classification-tasks")
+    parser.add_argument("--classification-tasks", type=Path, help="classified copy of the original task catalog")
+    parser.add_argument("--classification-taxonomy", type=Path, help="defaults to taxonomy.json beside classified tasks")
     args = parser.parse_args(argv)
     try:
         output = args.out or args.leaderboard.with_suffix(".html")
-        if output.resolve() in {p.resolve() for p in [args.leaderboard, *args.battles, *([args.diagnostics] if args.diagnostics else []), *([args.behavior_metrics] if args.behavior_metrics else [])]}:
+        if bool(args.tasks) != bool(args.classification_tasks) or (args.classification_taxonomy and not args.classification_tasks):
+            raise ValueError("--tasks and --classification-tasks must be supplied together")
+        extra_inputs = [p for p in (args.tasks, args.classification_tasks, args.classification_taxonomy) if p]
+        if args.classification_tasks and not args.classification_taxonomy:
+            extra_inputs.append(args.classification_tasks.with_name("taxonomy.json"))
+        if output.resolve() in {p.resolve() for p in [args.leaderboard, *args.battles, *extra_inputs, *([args.diagnostics] if args.diagnostics else []), *([args.behavior_metrics] if args.behavior_metrics else [])]}:
             raise ValueError("output must not overwrite an input")
         report = json.loads(args.leaderboard.read_text(encoding="utf-8"))
         pool_dir = args.leaderboard.parent.parent
@@ -121,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
             attach_diagnostics(data, json.loads(args.diagnostics.read_text(encoding="utf-8")))
         if args.behavior_metrics:
             attach_behavior_metrics(data, json.loads(args.behavior_metrics.read_text(encoding="utf-8")))
+        if args.classification_tasks:
+            attach_dimensions(data, args.battles, tasks_path=args.tasks, classification_path=args.classification_tasks,
+                              taxonomy_path=args.classification_taxonomy)
         html = render_html(data)
         output.parent.mkdir(parents=True, exist_ok=True)
         atomic_text(output, html)

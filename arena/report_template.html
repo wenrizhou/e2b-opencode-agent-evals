@@ -21,6 +21,10 @@ h2 .idx{width:24px;height:24px;border-radius:6px;background:var(--accent);color:
   font-size:13px;display:grid;place-items:center;flex:none}
 .sub{color:var(--dim);font-size:13px;margin:0 0 16px}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.header-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.report-link{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:6px 12px;border:1px solid var(--accent);border-radius:6px;color:var(--accent);font-weight:600;text-decoration:none;white-space:nowrap}
+.report-link:hover{background:color-mix(in srgb,var(--accent) 6%,var(--bg))}
+.report-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:20px;
   padding:4px 12px;font-size:12px;color:var(--dim)}
@@ -198,7 +202,7 @@ table.hm.horizontal td.cell{min-width:80px}
 <body>
 <main class="wrap">
 <header>
-  <div class="top"><div><h1>Agent 体感模型榜单</h1><div class="sub version" id="version"></div></div><span id="publication" class="status"></span></div>
+  <div class="top"><div><h1>Agent 体感模型榜单</h1><div class="sub version" id="version"></div></div><div class="header-actions"><a class="report-link" id="model-report-link" href="report.html">评测报告 <span aria-hidden="true">→</span></a><span id="publication" class="status"></span></div></div>
   <div class="chips" id="summary"></div>
   <div class="context" id="context"></div>
   <div class="note" id="notice"></div>
@@ -218,8 +222,9 @@ table.hm.horizontal td.cell{min-width:80px}
   <div class="legend"><span>行模型胜率</span><span>0%</span><span class="grad"></span><span>100%</span><span>斜纹 = 场数低于阈值</span></div>
   <div id="pairdetail" class="pairdetail" aria-live="polite"></div>
 </section>
+__DIMENSION_SECTION__
 <section aria-labelledby="diagnostics-title">
-<h2 id="diagnostics-title"><span class="idx">3</span>模型体检</h2>
+<h2 id="diagnostics-title"><span class="idx">__DIAGNOSTICS_SECTION_NUMBER__</span>模型体检</h2>
 <p class="sub">选一个模型，查看客观缺陷、执行行为与裁判理由。<b>首次运行每轮 300 秒</b>；客观缺陷越低越好，条内竖线是参评模型的中位数。<b>600 秒重试单列，不替换主统计。</b></p>
 <div class="mpick" id="mpick" aria-label="选择体检模型"></div>
 <div class="diagnostics" id="diagnostics" aria-live="polite"></div>
@@ -259,7 +264,7 @@ const endpoints=M.flatMap(m=>[m.r_lower_i,m.r_upper_i]).filter(Number.isFinite),
 function ci(m){if(m.r_lower_i==null||m.r_upper_i==null)return 'NA';const scale=x=>100*(x-lo)/(hi-lo||1);return `<span class="cibar" tabindex="0" data-model="${M.indexOf(m)}" aria-label="${esc(m.model)} ${confidence} CI ${num(m.r_lower_i)} 至 ${num(m.r_upper_i)}"><i style="left:${scale(m.r_lower_i)}%;width:${scale(m.r_upper_i)-scale(m.r_lower_i)}%"></i><b style="left:calc(${scale(m.r_i)}% - 1px)"></b></span>`;}
 function drawLeaderboard(){
   const rows=[...M].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];if(x==null)return y==null?0:1;if(y==null)return -1;const cmp=typeof x==='string'?x.localeCompare(y):Array.isArray(x)?x[0]-y[0]||x[1]-y[1]:x-y;return cmp*(ascending?1:-1);});
-  $('leaderboard').innerHTML='<thead><tr>'+columns.map(([key,label])=>`<th title="${esc(({ci:confidence+' 置信区间',winrate:'胜率（平局折半）',decisive_winrate:'胜率（排除平局）'})[key]||label)}" class="${key==='model'?'l':''}" ${key===sortKey?`aria-sort="${ascending?'ascending':'descending'}"`:''}>${key==='ci'?label:`<button data-sort="${key}">${label}<span class="sortmark">${key===sortKey?(ascending?'▲':'▼'):''}</span></button>`}</th>`).join('')+'</tr></thead><tbody>'+rows.map(m=>`<tr><td>${m.rawRank_i}</td><td class="l name">${esc(m.model)}</td><td>${num(m.r_i)}</td><td>${ci(m)}</td><td>${num(m.CIWidth_i)}</td><td><span class="meter"><i style="width:${100*m.winrate}%;background:rgb(${color(m.winrate)})"></i><b>${pct(m.winrate)}</b></span></td><td>${pct(m.decisive_winrate)}</td><td>${integer(m.N_vote_i)}</td></tr>`).join('')+'</tbody>';
+  $('leaderboard').innerHTML='<thead><tr>'+columns.map(([key,label])=>`<th title="${esc(({ci:confidence+' 置信区间',winrate:'胜率（平局折半）',decisive_winrate:'胜率（排除平局）'})[key]||label)}" class="${key==='model'?'l':''}" ${key===sortKey?`aria-sort="${ascending?'ascending':'descending'}"`:''}>${key==='ci'?label:`<button data-sort="${key}">${label}<span class="sortmark">${key===sortKey?(ascending?'▲':'▼'):''}</span></button>`}</th>`).join('')+'</tr></thead><tbody>'+rows.map(m=>`<tr><td>${m.rawRank_i}</td><td class="l name">${esc(m.model)}${m.is_new?'<span class="badge" title="新加入榜单的模型" aria-label="新模型">新</span>':''}</td><td>${num(m.r_i)}</td><td>${ci(m)}</td><td>${num(m.CIWidth_i)}</td><td><span class="meter"><i style="width:${100*m.winrate}%;background:rgb(${color(m.winrate)})"></i><b>${pct(m.winrate)}</b></span></td><td>${pct(m.decisive_winrate)}</td><td>${integer(m.N_vote_i)}</td></tr>`).join('')+'</tbody>';
   $('leaderboard').querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.sort;ascending=k===sortKey?!ascending:['rawRank_i','model','rankSpread_i'].includes(k);sortKey=k;drawLeaderboard();});
   $('leaderboard').querySelectorAll('[data-model]').forEach(el=>{const m=M[+el.dataset.model],w=m.outcomes;const fields=[['rating',num(m.r_i)],[confidence+' 置信区间',num(m.r_lower_i,1)+' – '+num(m.r_upper_i,1)],['区间宽度',num(m.CIWidth_i)],['可能名次范围',m.rankSpread_i?m.rankSpread_i.join('–'):'NA'],['平均对手 rating',num(m.opponent_rating,0)],['胜 / 负 / 平',w[0]+' / '+w[1]+' / '+(w[2]+w[3])],['对战数',String(m.N_vote_i)]];const content='<div class="t">'+esc(m.model)+'</div>'+fields.map(([label,value])=>'<div class="r"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('');el.onmouseenter=e=>showTip(content,e.clientX,e.clientY);el.onmousemove=e=>moveTip(e.clientX,e.clientY);el.onmouseleave=hideTip;el.onfocus=()=>{const r=el.getBoundingClientRect();showTip(content,r.left,r.bottom);};el.onblur=hideTip;});
 }
@@ -312,7 +317,7 @@ function scoredDiagnostics(name){
   const value=(x,format=x=>esc(x))=>x==null?'NA':format(x);
   const evidence=items=>items.length?items.map(e=>{
     const r=e.result||{};
-    const body=`<div class="lb">裁判原句</div><pre class="rs">${esc(e.original_reason||'')}</pre><div class="lb">提取结果</div>${(r.mentions||[]).map(x=>`<div><b>${esc(report.category_labels[x.category])}</b>：${esc(x.quote)}</div>`).join('')||'<div>无七类败因提及</div>'}<div class="hint">${r.valid?'有效理由':'不计入有效理由'} · ${esc(r.reason||'')}</div><div class="lb">对战双方</div><div>${esc(e.model_a)} / ${esc(e.model_b)}</div><div class="lb">关联运行</div><code>${esc(e.run_a)}</code><br><code>${esc(e.run_b)}</code>`;
+    const body=`<div class="lb">裁判原句</div><pre class="rs">${esc(e.original_reason||'')}</pre><div class="lb">提取结果</div>${(r.mentions||[]).map(x=>`<div><b>${esc(report.category_labels[x.category])}</b>：${esc(x.quote)}</div>`).join('')||'<div>未提取到可确定的类别提及</div>'}<div class="hint">${r.valid?'有效理由':'不计入有效理由'} · ${esc(r.reason||'')}</div><div class="lb">对战双方</div><div>${esc(e.model_a)} / ${esc(e.model_b)}</div><div class="lb">关联运行</div><code>${esc(e.run_a)}</code><br><code>${esc(e.run_b)}</code>`;
     return `<div class="case"><div class="hd"><b>${esc(e.task_id)}${e.turn_idx?' · 第 '+e.turn_idx+' 轮':''}</b></div>${body}${e.run_file?`<div class="lb">关联首次运行</div><code>${esc(e.run_file)}</code>`:''}</div>`;
   }).join(''):'<p class="hint">暂无可展示的判定记录。</p>';
   const metrics=Object.entries(d.metrics).map(([key,x])=>{
@@ -338,13 +343,17 @@ function scoredDiagnostics(name){
     return `<div class="behavior-item"><div class="behavior-head"><b>${esc(label)}<span class="hint">${key==='tool_hallucination'?'越低越好':'越高越好'}</span></b>${val}</div><div class="preview-facts"><span>${firstLabel} <b>${waiting?'待计算 / 待计算':x.count+' / '+x.denominator}</b></span>${coverage}</div>${key==='bash_recovery'?`<div class="preview-facts">成功恢复所需重试次数中位数 ${waiting?pending:value(x.median_retries)}</div>`:''}<div class="hint">已处理 ${x.processed} / ${x.expected}，待计算 ${x.pending}。${notes}</div></div>`;
   }).join('');
   const r=d.loss_reasons,waiting=r.status==='pending';
+  const categoryCount=Object.keys(report.category_labels).length;
+  const reasonJudge=p.loss_reasons?.judge_model||p.judge_model||'未记录';
+  const reasonVersion=report.reason_taxonomy?.version||'legacy_7';
+  const categoryDefinitions=(report.reason_taxonomy?.categories||[]).map(c=>`<div class="case"><b>${esc(c.name)}</b><p>${esc(c.definition)}</p><div class="hint">边界：${esc(c.exclude)}</div></div>`).join('');
   const rf=r.run_failures||{count:0,rate:null,stages:{},evidence:[]};
   const rfStages=Object.entries(rf.stages).map(([s,n])=>`${esc(s)} ${n}`).join(' · ');
   const rfEvidence=rf.evidence.length?rf.evidence.map(e=>`<div class="case"><div class="hd"><b>${esc(e.task_id)}</b></div><div>败方运行超时（${esc(e.stage||'未记录')}）· 对手 ${esc(e.opponent)}</div><code>${esc(e.loser_run)}</code></div>`).join(''):'<p class="hint">无。</p>';
   const categories=Object.entries(report.category_labels).map(([key,label])=>{
     const x=r.categories[key];return `<tr><td class="l">${esc(label)}</td><td>${waiting?pending:x.count}</td><td>${waiting?pending:value(x.rate,pct2)}</td><td>${Object.values(report.models).some(m=>m.loss_reasons.pending)?pending:value(x.baseline,pct2)}</td><td>${Object.values(report.models).some(m=>m.loss_reasons.pending)?pending:value(x.lift,n=>num(n,2)+'×')}</td></tr>`;
   }).join('');
-  return `<div class="grid preview-grid" data-preview-model="${esc(name)}"><div class="box" id="behavior-preview"><h3>③ 执行行为</h3><div class="hint preview-model">当前模型 <b>${esc(name)}</b> · 裁判 ${esc(p.judge_model||'未记录')} · 标签 ${esc(p.label_version||'未记录')}</div>${metrics}<div class="hint diag-summary">按指定首次300秒运行统计。纠正与工具幻觉展示覆盖及描述性结果，不单独排名；命令错误恢复率的模型间中位数等权。确认没有可评估样本时显示NA。</div></div><div class="box" id="reason-preview"><h3>④ 裁判理由关键词</h3><div class="hint preview-model">当前模型 <b>${esc(name)}</b></div><div class="hint">败因提及率 = 提及该类问题的有效败局数 ÷ 有有效裁判理由的败局数；只计明确输赢的败局。</div><div class="preview-facts"><span>有效败局理由数 ${waiting?pending:r.valid_reasons}</span><span>全部败局数 ${r.total_losses}</span><span>运行失败败局数 ${rf.count}</span><span>理由覆盖率 ${waiting?pending:value(r.coverage,pct2)}</span></div><div class="hint">理由覆盖率 = （有效败局理由数 + 运行失败败局数）÷ 全部败局数；七类败因提及率的分母仍是有效败局理由数。</div><div class="hint">匹配首次运行的理由 ${r.matched_reasons} 条 · 待计算 ${r.pending} 条。</div><div class="preview-table"><table aria-label="败因提及率"><thead><tr><th class="l">原因类别</th><th>提及场数</th><th>本模型提及率</th><th>整体基准</th><th>相对倍数</th></tr></thead><tbody>${categories}</tbody></table></div><div class="preview-table"><table aria-label="运行失败（300 秒超时）"><thead><tr><th class="l">运行失败（程序判定，非 LLM 分类）</th><th>败局数</th><th>占本模型全部败局</th></tr></thead><tbody><tr><td class="l">运行失败（300 秒超时）</td><td>${rf.count}</td><td>${value(rf.rate,pct2)}</td></tr></tbody></table></div><div class="hint">运行失败 = 败方首次 300 秒运行因超时失败、胜方正常完成，没有裁判文字理由，由程序直接判定，不属于上方七类，两表分母不同（运行失败按本模型全部败局，七类按有效裁判理由）。${rfStages?'失败发生轮次：'+rfStages+'。':''}双方都超时、没有输赢的对战不计入。</div><div class="hint diag-summary">一场可涉及多个类别，同类重复只计一次，总和可能超过100%。败因提及率不是实际任务缺陷发生率。</div><details><summary>统计口径与整体基准</summary><div class="case">整体基准 = 所有模型该类提及次数合计 ÷ 所有模型有效败局理由数合计，按理由记录数加权，不是模型间中位数。相对倍数 = 本模型提及率 ÷ 整体基准；基准为0时倍数显示NA。只使用双方运行均与首次清单匹配的理由；排除自动判负及无实质分析的理由，识别被评价方和否定表达。</div></details><details><summary>裁判原句、对战双方与关联轨迹</summary>${evidence(r.evidence)}</details><details><summary>运行失败败局明细（${rf.count} 场）</summary>${rfEvidence}</details></div></div>`;
+  return `<div class="grid preview-grid" data-preview-model="${esc(name)}"><div class="box" id="behavior-preview"><h3>③ 执行行为</h3><div class="hint preview-model">当前模型 <b>${esc(name)}</b> · 裁判 ${esc(p.judge_model||'未记录')} · 标签 ${esc(p.label_version||'未记录')}</div>${metrics}<div class="hint diag-summary">按指定首次300秒运行统计。纠正与工具幻觉展示覆盖及描述性结果，不单独排名；命令错误恢复率的模型间中位数等权。确认没有可评估样本时显示NA。</div></div><div class="box" id="reason-preview"><h3>④ 裁判败因分类</h3><div class="hint preview-model">当前模型 <b>${esc(name)}</b> · ${categoryCount} 类 · 分类裁判 ${esc(reasonJudge)} · ${esc(reasonVersion)}</div><div class="hint">败因提及率 = 提及该类问题的有效败局数 ÷ 有有效裁判理由的败局数；只计明确输赢的败局。</div><div class="preview-facts"><span>有效败局理由数 ${waiting?pending:r.valid_reasons}</span><span>全部败局数 ${r.total_losses}</span><span>运行失败败局数 ${rf.count}</span><span>理由覆盖率 ${waiting?pending:value(r.coverage,pct2)}</span></div><div class="hint">理由覆盖率 = （有效败局理由数 + 运行失败败局数）÷ 全部败局数；${categoryCount} 类败因提及率的分母仍是有效败局理由数。</div><div class="hint">纳入分类的对战理由 ${r.matched_reasons} 条 · 待计算 ${r.pending} 条。</div><div class="preview-table"><table aria-label="败因提及率"><thead><tr><th class="l">原因类别</th><th>提及场数</th><th>本模型提及率</th><th>整体基准</th><th>相对倍数</th></tr></thead><tbody>${categories}</tbody></table></div><div class="preview-table"><table aria-label="运行失败（300 秒超时）"><thead><tr><th class="l">运行失败（程序判定，非 LLM 分类）</th><th>败局数</th><th>占本模型全部败局</th></tr></thead><tbody><tr><td class="l">运行失败（300 秒超时）</td><td>${rf.count}</td><td>${value(rf.rate,pct2)}</td></tr></tbody></table></div><div class="hint">运行失败 = 败方首次 300 秒运行因超时失败、胜方正常完成，没有裁判文字理由，由程序直接判定，不属于上方 ${categoryCount} 类，两表分母不同（运行失败按本模型全部败局，类别提及率按有效裁判理由）。${rfStages?'失败发生轮次：'+rfStages+'。':''}双方都超时、没有输赢的对战不计入。</div><div class="hint diag-summary">一场可涉及多个类别，同类重复只计一次，总和可能超过100%。败因提及率不是实际任务缺陷发生率。${report.reason_taxonomy?'不确定的描述不计入类别提及；没有提取到标签不等于模型没有缺陷。':''}</div>${categoryDefinitions?`<details><summary>查看 ${categoryCount} 类定义与边界</summary>${categoryDefinitions}</details>`:''}<details><summary>统计口径与整体基准</summary><div class="case">整体基准 = 所有模型该类提及次数合计 ÷ 所有模型有效败局理由数合计，按理由记录数加权，不是模型间中位数。相对倍数 = 本模型提及率 ÷ 整体基准；基准为0时倍数显示NA。使用当前排名对战中有完整裁判理由的明确败局；排除自动判负及无实质分析的理由，识别被评价方和否定表达。</div></details><details><summary>裁判原句、对战双方与关联轨迹</summary>${evidence(r.evidence)}</details><details><summary>运行失败败局明细（${rf.count} 场）</summary>${rfEvidence}</details></div></div>`;
 }
 
 function pendingDiagnostics(name){
@@ -368,7 +377,7 @@ function pendingDiagnostics(name){
       </div>`).join('')}
       <div class="hint diag-summary">当前尚未计算；仅在以后确认没有可评估样本时显示 NA。已有胜负裁判理由不能直接作为这三个指标的判定结果。</div>
     </div>
-    <div class="box" id="reason-preview"><h3>④ 裁判理由关键词 <span class="q" tabindex="0" title="败因提及率统计有效败局理由中的问题提及，不代表实际任务缺陷发生率。">?</span></h3>
+    <div class="box" id="reason-preview"><h3>④ 裁判败因分类 <span class="q" tabindex="0" title="败因提及率统计有效败局理由中的问题提及，不代表实际任务缺陷发生率。">?</span></h3>
       <div class="hint preview-model">当前模型 <b>${esc(name)}</b> · 待计算</div>
       <div class="hint"><b>败因提及率</b> = 提及该类问题的有效败局记录数 ÷ 本模型有有效裁判理由的败局记录数。</div>
       <div class="preview-facts"><span>有效败局理由数 ${pending}</span><span>全部败局数 ${pending}</span><span>理由覆盖率 ${pending}</span></div>
@@ -426,16 +435,15 @@ function initDiagnostics(){
   const a=H.battle_audit,p=H.policy;
   $('diag-policy').innerHTML=`<p><b>统计分母。</b>每个模型在 ${H.task_count} 道范围任务中有终态结果的首次300秒运行数；缺失不算成功或失败。每任务只计一次终止错误。各指标越低越好，按精确比例排名；模型等权中位数，不把全部模型任务混合计算。</p>
   <p><b>主榜一致性。</b>主榜与体检采用同一运行清单。总榜保留原有已调度组合：相同完成轨迹复用裁判判定，首次超时沿用自动判负/双方都不好规则；其他异常跳过总榜但进入体检。完成状态不保证答案质量。</p>
-  <p><b>本次重建。</b>保留 ${a.retained||0} 场，改用首次结果分流 ${a.rerouted||0} 场；排除题目 ${a.excluded_task||0} 场，其他失败跳过 ${a.non_timeout_failure||0} 场，缺运行 ${a.missing_run||0} 场，需重新裁判未纳入 ${a.needs_judge||0} 场。没有新增模型运行或裁判请求。</p>
+  ${p.incremental_model?`<p><b>新增模型。</b>${esc(p.incremental_model)} 加入本版本；复用已有模型的对战结果，补入新增模型对战后，对全部模型重新联合拟合评分。</p>`:a?`<p><b>本次重建。</b>保留 ${a.retained||0} 场，改用首次结果分流 ${a.rerouted||0} 场；排除题目 ${a.excluded_task||0} 场，其他失败跳过 ${a.non_timeout_failure||0} 场，缺运行 ${a.missing_run||0} 场，需重新裁判未纳入 ${a.needs_judge||0} 场。没有新增模型运行或裁判请求。</p>`:''}
   <p><b>排除任务。</b>${Object.entries(p.excluded_tasks).map(([k,v])=>esc(k)+'：'+esc(v)).join('<br>')||'无'}</p>
   <p><b>待核查任务。</b>${Object.entries(p.flagged_tasks).map(([k,v])=>esc(k)+'：'+esc(v)).join('<br>')||'无'}</p>
   ${p.notes.map(n=>`<p>${esc(n)}</p>`).join('')}
   <div class="srcname">指定运行目录${Object.entries(p.source_directories).map(([m,v])=>`<div>${esc(m)}<code>${esc(v)}</code></div>`).join('')}</div>`;
-  drawDiag(M[M.length-1].model);
+  drawDiag((M.find(m=>m.is_new)||M[M.length-1]).model);
 }
-initDiagnostics();
-
 drawLeaderboard();drawMatrix();
+initDiagnostics();
 </script>
 </body>
 </html>

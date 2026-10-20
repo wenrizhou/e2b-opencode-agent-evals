@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ARENA = Path(__file__).resolve().parents[1]
@@ -61,6 +62,20 @@ class HtmlExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pool.*match"):
             self.data()
 
+    def test_new_model_badge_uses_admission_metadata_without_changing_scores(self):
+        original = self.data()
+        self.assertFalse(any(m["is_new"] for m in original["models"]))
+        self.report["metadata"]["run_policy"] = {"incremental_model": "Beta"}
+        data = self.data()
+        self.assertEqual([m["model"] for m in data["models"] if m["is_new"]], ["Beta"])
+        self.assertEqual(data["matrix"], original["matrix"])
+        for before, after in zip(original["models"], data["models"]):
+            self.assertEqual({k: v for k, v in before.items() if k != "is_new"},
+                             {k: v for k, v in after.items() if k != "is_new"})
+        html = self.exporter.render_html(data)
+        embedded = html.split('<script id="data" type="application/json">')[1].split('</script>')[0]
+        self.assertEqual([m["model"] for m in json.loads(embedded)["models"] if m["is_new"]], ["Beta"])
+
     def test_inconsistent_report_rejected(self):
         for key, value in [("N_vote_i", 6), ("model", "Other")]:
             with self.subTest(key=key):
@@ -108,6 +123,34 @@ class HtmlExportTests(unittest.TestCase):
         result = subprocess.run(command[:-1] + [str(report_path)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
         self.assertEqual(before[0], report_path.read_bytes())
+
+    def test_dimension_cli_uses_classification_copy_and_preserves_overall_results(self):
+        tasks = [dict(task_id=str(i), turns=[dict(idx=1, user_message='Question')]) for i in range(5)]
+        classified = [dict(t, classification_version='review-v1', classification=dict(
+            task_id=t['task_id'], primary_code='C1', scenario_domain='Office', task_direction='Writing')) for t in tasks]
+        task_path, classification = self.root / 'tasks.jsonl', self.root / 'classified.jsonl'
+        for path, rows in ((task_path, tasks), (classification, classified)):
+            path.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        taxonomy = self.root / 'taxonomy.json'
+        taxonomy.write_text(json.dumps([dict(code='C1', scenario_domain='Office', task_direction='Writing'),
+                                        dict(code='C2', scenario_domain='Life', task_direction='Other')]))
+        report_path = self.root / 'leaderboard.json'
+        report_path.write_text(json.dumps(self.report))
+        output = self.root / 'dimensions.html'
+        args = ['--leaderboard', str(report_path), '--battles', str(self.battles), '--out', str(output),
+                '--tasks', str(task_path), '--classification-tasks', str(classification)]
+        self.assertEqual(self.exporter.main(args), 0)
+        html = output.read_text()
+        data = json.loads(html.split('<script id="data" type="application/json">')[1].split('</script>')[0])
+        self.assertEqual(data['models'], self.data()['models'])
+        self.assertEqual(data['matrix'], self.data()['matrix'])
+        self.assertEqual(len(data['dimensions']['dimensions']), 2)
+        self.assertEqual(data['dimensions']['dimensions'][0]['rows']['all'][0]['total'], 5)
+        self.assertNotIn('__DIMENSION_SECTION__', html)
+        self.assertIn('dim-category', html)
+        with patch('sys.stderr', new=__import__('io').StringIO()):
+            self.assertEqual(self.exporter.main(args[:-1] + [str(classification), '--classification-taxonomy', str(output),
+                                                           '--out', str(output)]), 2)
 
 
 if __name__ == "__main__":

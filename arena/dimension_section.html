@@ -1,0 +1,225 @@
+<style>
+.dim-section{--dim-ink:var(--fg,var(--ink,#23312f));--dim-muted:var(--dim,var(--muted,#63716f));--dim-line:var(--line,#d9e0dd);--dim-track:#edf1f5;--dim-fill:#3269e8;margin:40px 0;border-top:1px solid var(--dim-line);padding-top:28px;color:var(--dim-ink);letter-spacing:0}
+.dim-section[hidden],.dim-section [hidden]{display:none!important}
+.dim-section.dim-report{margin:0;padding:38px 0;border-top:1px solid var(--dim-line)}
+.dim-inner{min-width:0}.dim-report .dim-inner{max-width:1136px;margin:auto;padding:0 28px}
+.dim-section h2{font-size:22px;margin:0 0 8px;line-height:1.45}.dim-section h3{font-size:17px;margin:24px 0 10px;line-height:1.5;overflow-wrap:anywhere}
+.dim-section.dim-numbered :is(#dim-title,#dim-leaders-title,#dim-abilities-title){display:flex;align-items:center;gap:10px;font-size:19px;line-height:1.6}
+.dim-numbered .idx{width:24px;height:24px;border-radius:6px;background:var(--accent,#0969da);color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center;flex:none}
+.dim-section p{margin:0 0 12px}.dim-sub,.dim-meta,.dim-policy{color:var(--dim-muted);font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+.dim-controls{display:grid;grid-template-columns:minmax(220px,2fr) minmax(145px,1fr) minmax(160px,1fr);gap:12px;margin:18px 0 12px;align-items:end}
+.dim-controls label{display:grid;gap:5px;font-size:12px;color:var(--dim-muted);min-width:0}
+.dim-controls select{font:inherit;font-size:13px;line-height:1.5;min-width:0;width:100%;max-width:100%;height:39px;color:var(--dim-ink);background:#fff;border:1px solid var(--dim-line);border-radius:6px;padding:7px 28px 7px 9px;cursor:pointer}
+.dim-controls select:focus-visible,.dim-section summary:focus-visible{outline:2px solid var(--dim-fill);outline-offset:3px}
+.dim-list{border-top:1px solid var(--dim-line);margin-top:14px}
+.dim-model-row{margin:0;border-bottom:1px solid var(--dim-line)}
+.dim-model-row>summary{list-style:none;display:grid;grid-template-columns:28px 290px minmax(100px,1fr) 68px 54px;align-items:center;gap:2px 12px;min-height:58px;padding:9px 0;cursor:pointer;color:var(--dim-ink)}
+.dim-model-row>summary::-webkit-details-marker{display:none}
+.dim-model-row>summary:hover{background:color-mix(in srgb,var(--dim-fill) 4%,transparent)}
+.dim-model-row[open]>summary{background:color-mix(in srgb,var(--dim-fill) 5%,transparent)}
+.dim-rank{grid-column:1;grid-row:1/3;font-size:14px;font-weight:600;text-align:center;color:var(--dim-muted);font-variant-numeric:tabular-nums;line-height:1.4}.dim-rank small{display:block;font-size:9px;line-height:1.4;font-weight:400}
+.dim-name{grid-column:2;grid-row:1;font-size:13px;font-weight:600;overflow-wrap:anywhere;min-width:0;line-height:1.55}
+.dim-new{display:inline-block;padding:0 5px;margin-left:5px;border:1px solid #c4d5f5;border-radius:3px;background:#edf3ff;color:#245bc4;font-size:10px;line-height:1.7;white-space:nowrap;vertical-align:1px}
+.dim-track{grid-column:3;grid-row:1;height:17px;background:var(--dim-track);border-radius:4px;overflow:hidden;min-width:0}.dim-fill{height:100%;background:var(--dim-fill);border-radius:4px;min-width:0}
+.dim-value{grid-column:4;grid-row:1;text-align:right;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.5}
+.dim-count{grid-column:5;grid-row:1;text-align:right;font-size:12px;color:var(--dim-muted);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.5}
+.dim-row-meta{grid-column:2/-1;grid-row:2;display:flex;flex-wrap:wrap;gap:2px 10px;min-width:0;color:var(--dim-muted);font-size:11px;line-height:1.6}.dim-row-meta>span{white-space:nowrap}
+.dim-row-detail{border-top:1px dashed var(--dim-line);padding:14px 10px 14px 40px;font-size:12px;line-height:1.75;overflow-wrap:anywhere}
+.dim-row-detail p{margin:0 0 7px}.dim-facts{display:flex;gap:4px 20px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.dim-warning{color:var(--warn,var(--gold,#9a6700));font-weight:500}
+.dim-empty{color:var(--dim-muted);font-size:13px;padding:25px 0;margin:0}
+.dim-table-wrap{overflow:auto;max-width:100%;border-top:1px solid var(--dim-line);margin-top:10px}
+.dim-section table{border-collapse:collapse;width:100%;font-size:12px;line-height:1.6;font-variant-numeric:tabular-nums}
+.dim-section th,.dim-section td{border-bottom:1px solid var(--dim-line);padding:9px 8px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.dim-section th{position:static;color:var(--dim-muted);font-size:11px;font-weight:600;cursor:default;background:transparent}
+.dim-section .dim-num{text-align:right;white-space:nowrap}.dim-section .dim-table-wrap tbody tr:hover{background:color-mix(in srgb,var(--dim-fill) 4%,transparent)}
+.dim-section .dim-battle-table{min-width:560px;table-layout:fixed}.dim-battle-table th:first-child{width:23%}.dim-battle-table th:nth-child(2){width:12%}.dim-battle-table th:nth-child(3){width:40%}.dim-battle-table th:nth-child(4){width:13%}.dim-battle-table th:nth-child(5){width:12%}
+.dim-battle-table td:first-child{font-family:ui-monospace,Consolas,monospace;font-size:10px}
+.dim-leaders{margin:30px 0 24px}.dim-section .dim-leaders h3{margin:0 0 6px;font-size:20px}.dim-leader-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:16px}
+.dim-leader-card{min-width:0;padding:18px;border:1px solid #e0e6f1;border-radius:8px;background:#fafcff}
+.dim-leader-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;min-height:45px;margin-bottom:10px}.dim-section .dim-leader-name{display:flex;align-items:baseline;gap:5px;font-family:inherit;font-size:14px;font-weight:600;line-height:1.6;margin:0;min-width:0}.dim-leader-model{min-width:0;overflow-wrap:anywhere}
+.dim-leader-count{padding:2px 8px;border-radius:4px;background:#edf3ff;color:#245bc4;font-size:12px;font-weight:600;line-height:1.8;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dim-leader-new{display:inline-block;flex:none;padding:0 4px;border:1px solid #c4d5f5;border-radius:3px;color:#245bc4;font-size:10px;line-height:1.7;white-space:nowrap}
+.dim-leader-tracks{list-style:none;padding:0;margin:0}.dim-leader-tracks li+li{margin-top:10px}
+.dim-section .dim-leader-track{display:grid;grid-template-columns:minmax(0,1fr) 60px;gap:3px 10px;align-items:start;width:100%;min-height:46px;margin:0;padding:3px 0;border:0;border-radius:3px;background:transparent;color:var(--dim-ink);text-align:left;font:inherit;font-size:13px;line-height:1.6;cursor:pointer}
+.dim-section .dim-leader-track:hover{background:#edf3ff}.dim-leader-track:focus-visible{outline:2px solid var(--dim-fill);outline-offset:3px}.dim-leader-label{min-width:0;overflow-wrap:anywhere}.dim-leader-rate{text-align:right;color:#16803d;font-size:14px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dim-leader-evidence{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 9px;min-width:0;font-size:11px;line-height:1.6;color:var(--dim-muted)}.dim-leader-evidence>span{white-space:nowrap}
+.dim-leader-more{margin-top:12px}.dim-leader-more>summary{width:fit-content;padding:2px 0;color:#245bc4;font-size:12px;line-height:1.7}.dim-leader-more[open]>summary{margin-bottom:10px}
+.dim-abilities{margin:34px 0 28px;padding-top:28px;border-top:1px solid var(--dim-line)}.dim-ability-head{display:flex;justify-content:space-between;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:14px}.dim-section .dim-abilities h3{font-size:20px;margin:0 0 6px}.dim-ability-head label{display:grid;gap:5px;font-size:12px;color:var(--dim-muted);min-width:0;max-width:100%;width:390px}.dim-ability-head select{font:inherit;font-size:13px;min-width:0;width:100%;height:39px;padding:7px 28px 7px 9px;border:1px solid var(--dim-line);border-radius:6px;background:#fff;color:var(--dim-ink)}
+.dim-ability-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0 24px}.dim-ability-stat{min-width:0;padding:17px;border:1px solid #e0e6f1;border-radius:8px;background:#fafcff}.dim-ability-number{font-size:25px;line-height:1.4;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.dim-ability-stat .dim-ability-caption{margin-top:6px;font-size:12px;color:var(--dim-muted);line-height:1.7}.dim-ability-stat .dim-ability-ci{font-size:20px}.dim-ability-stat small{display:block;font-size:11px;line-height:1.6;color:var(--dim-muted);margin-top:5px}
+.dim-ability-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px}.dim-ability-column{min-width:0}.dim-section .dim-ability-column h4{font-family:inherit;font-size:15px;line-height:1.6;margin:0 0 12px;overflow-wrap:anywhere}
+.dim-ability-list{list-style:none;margin:0;padding:0}.dim-ability-list li+li{margin-top:5px}.dim-section .dim-ability-track{display:grid;grid-template-columns:minmax(125px,1fr) minmax(60px,1fr) 63px;gap:3px 12px;align-items:center;width:100%;min-height:63px;padding:8px 0;border:0;border-radius:3px;background:transparent;color:var(--dim-ink);font:inherit;font-size:13px;line-height:1.6;text-align:left;cursor:pointer}
+.dim-section .dim-ability-track:hover{background:#edf3ff}.dim-ability-label{min-width:0;overflow-wrap:anywhere}.dim-ability-bar{height:13px;min-width:0;border-radius:4px;background:var(--dim-track);overflow:hidden}.dim-ability-fill{display:block;height:100%;border-radius:4px;background:#16934b}.dim-ability-track[data-kind="weakness"] .dim-ability-fill{background:#e29918}.dim-ability-rate{text-align:right;white-space:nowrap;font-weight:600;font-size:14px;font-variant-numeric:tabular-nums}.dim-ability-evidence{grid-column:1/-1;display:flex;gap:2px 10px;flex-wrap:wrap;min-width:0;font-size:11px;line-height:1.6;color:var(--dim-muted)}.dim-ability-evidence>span{white-space:nowrap}
+.dim-ability-more{margin-top:12px}.dim-ability-more>summary{width:fit-content;color:#245bc4;font-size:12px;line-height:1.7;padding:3px 0}.dim-ability-more .dim-more-hide,.dim-ability-more[open] .dim-more-show{display:none}.dim-ability-more[open] .dim-more-hide{display:inline}.dim-ability-more[open]>summary{margin-bottom:8px}.dim-ability-unavailable{margin-top:20px;color:var(--dim-muted);font-size:12px;line-height:1.8}.dim-ability-unavailable ul{margin:8px 0;padding-left:20px}.dim-abilities :is(select,button):focus-visible{outline:2px solid var(--dim-fill);outline-offset:3px}
+@media(max-width:1100px){.dim-ability-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.dim-ability-columns{gap:22px}.dim-section .dim-ability-track{grid-template-columns:minmax(90px,1fr) minmax(45px,1fr) 60px;column-gap:9px}}
+@media(max-width:760px){.dim-ability-columns{grid-template-columns:1fr;gap:24px}.dim-ability-head label{width:100%}.dim-ability-stats{gap:10px}.dim-ability-stat{padding:13px}.dim-ability-number{font-size:23px}.dim-ability-stat .dim-ability-ci{font-size:18px}}
+@media(max-width:900px){.dim-model-row>summary{grid-template-columns:25px 240px minmax(65px,1fr) 60px 48px;column-gap:10px}.dim-name{font-size:12px}.dim-value{font-size:13px}}
+@media(max-width:760px){.dim-controls{grid-template-columns:1fr 1fr}.dim-controls label:first-child{grid-column:1/-1}.dim-row-detail{padding-left:12px}}
+@media(max-width:640px){.dim-model-row>summary{grid-template-columns:24px minmax(0,1fr) 60px;gap:5px 9px;padding:10px 0}.dim-rank{grid-row:1/4}.dim-track{grid-column:2;grid-row:2;height:12px}.dim-value{grid-column:3;grid-row:1}.dim-count{grid-column:3;grid-row:2;font-size:11px}.dim-row-meta{grid-column:2/-1;grid-row:3}}
+@media(max-width:480px){.dim-report .dim-inner{padding:0 20px}.dim-controls{gap:10px}.dim-controls select{font-size:12px}.dim-section h2{font-size:20px}.dim-policy{font-size:11px}}
+</style>
+<section class="dim-section __DIMENSION_NUMBERED_CLASS__" id="dimensions" aria-labelledby="dim-title" hidden>
+  <div class="dim-inner">
+    <h2 id="dim-title">__DIMENSION_RANKING_NUMBER__分维度榜单</h2>
+    <p class="dim-sub">二级任务分类 · 直接对战胜率</p>
+    <div class="dim-controls">
+      <label for="dim-category">二级分类<select id="dim-category"></select></label>
+      <label for="dim-source">判定来源<select id="dim-source"><option value="all">全部（含失败分流）</option><option value="judge" selected>仅 LLM 裁判</option></select></label>
+      <label for="dim-metric">胜率口径<select id="dim-metric"><option value="decisive">胜率（排除平局）</option><option value="half">胜率（平局折半）</option></select></label>
+    </div>
+    <p class="dim-meta" id="dim-meta" aria-live="polite"></p>
+    <div class="dim-list" id="dim-list" aria-live="polite"></div>
+    <p class="dim-policy">每场对战等权；排除平局胜率 = 胜 /（胜 + 负），折半胜率 =（胜 + 0.5 × 两类平局）/ 总场数。两类平局为“双方都好”和“双方都不好”。同胜率并列，无有效分母显示 NA。场数包含同题多场对战，不代表独立题目数；小样本排名仅为描述性结果。</p>
+    <section class="dim-leaders" id="dim-leaders" aria-labelledby="dim-leaders-title">
+      <h3 id="dim-leaders-title">__DIMENSION_LEADERS_NUMBER__分赛道代表模型</h3>
+      <p class="dim-sub">按 LLM 裁判与超时失败分流的合并胜率选取各赛道第一名；同一模型可领跑多个赛道，并列第一共同计入。</p>
+      <p class="dim-meta" id="dim-leaders-meta" aria-live="polite"></p>
+      <p class="dim-policy">输入超限、产物采集失败等未计分错误仍单列于模型体检；赛道领跑结果需结合题目覆盖和样本量判断。</p>
+      <div class="dim-leader-cards" id="dim-leader-cards" aria-live="polite"></div>
+    </section>
+    <section class="dim-abilities" id="dim-abilities" aria-labelledby="dim-abilities-title">
+      <div class="dim-ability-head"><div><h3 id="dim-abilities-title">__DIMENSION_ABILITIES_NUMBER__模型能力卡片</h3><p class="dim-sub">全部已计分对战（含超时失败分流） · 胜率排除平局</p></div><label for="dim-ability-model">模型<select id="dim-ability-model"></select></label></div>
+      <p class="dim-meta" id="dim-ability-summary" aria-live="polite"></p>
+      <div class="dim-ability-stats">
+        <div class="dim-ability-stat"><div class="dim-ability-number" id="dim-ability-rank"></div><div class="dim-ability-caption">榜单排位</div></div>
+        <div class="dim-ability-stat"><div class="dim-ability-number" id="dim-ability-rating"></div><div class="dim-ability-caption">Arena 综合评分</div></div>
+        <div class="dim-ability-stat"><div class="dim-ability-number dim-ability-ci" id="dim-ability-ci"></div><div class="dim-ability-caption" id="dim-ability-ci-label">评分置信区间</div><small id="dim-ability-rank-range"></small></div>
+        <div class="dim-ability-stat"><div class="dim-ability-number" id="dim-ability-battles"></div><div class="dim-ability-caption">对战场次</div></div>
+      </div>
+      <div class="dim-ability-columns">
+        <div class="dim-ability-column"><h4 id="dim-ability-strength-title">最有代表性的能力 · 优势赛道</h4><div id="dim-ability-strengths"></div></div>
+        <div class="dim-ability-column"><h4 id="dim-ability-weak-title">待提升赛道</h4><div id="dim-ability-weaknesses"></div></div>
+      </div>
+      <div id="dim-ability-unavailable"></div>
+      <p class="dim-policy">优势胜率 &gt;50%；待提升胜率 ≤50%；无有效胜负不参与划分。评分来自总榜；赛道结果为描述性统计，不代表稳定优势或显著差异。输入超限、产物采集失败等未计分错误单列于模型体检。</p>
+    </section>
+  </div>
+</section>
+<script>
+(()=>{
+  'use strict';
+  const init=()=>{
+    const section=document.getElementById('dimensions');
+    const packet=document.getElementById('data')||document.getElementById('report-data');
+    if(!section||!packet)return;
+    let data;try{data=JSON.parse(packet.textContent)}catch{return}
+    const collection=data.dimensions?.dimensions;
+    if(!Array.isArray(collection)||!collection.length)return;
+    const $=id=>document.getElementById(id);
+    const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const pct=x=>x==null?'NA':`${(x*100).toFixed(1)}%`;
+    const name=d=>`${d.code} ${d.task_direction}`;
+    const metric=()=>$('dim-metric').value;
+    const source=()=>$('dim-source').value;
+    const rate=r=>metric()==='half'?r.winrate:r.decisive_winrate;
+    const rank=r=>metric()==='half'?r.rank_half:r.rank_decisive;
+    const models=new Map((data.models||[]).map(m=>[m.model,m]));
+    const sourceLabel=s=>({judge:'LLM 裁判',failure_routing:'程序失败分流'}[s]||s);
+    const selected=()=>collection.find(d=>d.code===$('dim-category').value);
+    const outcome=(b,model)=>{
+      if(b.outcome==='A和B都好'||b.outcome==='both_good')return '双方都好';
+      if(b.outcome==='A和B都不好'||b.outcome==='both_bad')return '双方都不好';
+      if(b.outcome==='A比B好')return b.model_a===model?'胜':'负';
+      if(b.outcome==='B比A好')return b.model_b===model?'胜':'负';
+      return b.outcome;
+    };
+    const rankText=(r,rows)=>{
+      if(rank(r)==null||rate(r)==null)return 'NA';
+      return `${rows.filter(x=>rank(x)===rank(r)&&rate(x)!=null).length>1?'并列 ':''}${rank(r)}`;
+    };
+    const groups=new Map();
+    for(const d of collection){if(!groups.has(d.scenario_domain))groups.set(d.scenario_domain,[]);groups.get(d.scenario_domain).push(d)}
+    $('dim-category').innerHTML=[...groups].map(([domain,dims])=>`<optgroup label="${esc(domain)}">${dims.map(d=>`<option value="${esc(d.code)}">${esc(name(d))}${d.task_count?'':' · 暂无题目'}</option>`).join('')}</optgroup>`).join('');
+    $('dim-category').value=collection.find(d=>d.task_count)?.code||collection[0].code;
+    $('dim-ability-model').innerHTML=[...models.values()].map(m=>`<option value="${esc(m.model)}">#${m.rawRank_i} · ${esc(m.model)}${m.is_new?' · 新':''}</option>`).join('');
+    $('dim-ability-model').value=[...models.values()].find(m=>m.is_new)?.model||models.keys().next().value;
+    if(data.focus_model)section.classList.add('dim-report');
+    function rowDetails(row,dim){
+      const [wins,losses,good,bad]=row.outcomes;
+      const evidence=new Map((dim.evidence||[]).map(b=>[b.uid,b]));
+      const battles=(row.battle_uids||[]).map(uid=>evidence.get(uid)||{uid}).map(b=>{
+        const opponent=b.model_a===row.model?b.model_b:b.model_a;
+        return `<tr><td>${esc(b.uid)}</td><td>${esc(b.task_id||'—')}</td><td>${esc(opponent||'—')}</td><td>${esc(outcome(b,row.model)||'—')}</td><td>${esc(sourceLabel(b.decided_by||'—'))}</td></tr>`;
+      }).join('');
+      return `<div class="dim-row-detail"><div class="dim-facts"><span>胜 ${wins} · 负 ${losses}</span><span>双方都好 ${good} · 双方都不好 ${bad}</span><span>LLM 裁判 ${row.source_counts?.judge||0} · 失败分流 ${row.source_counts?.failure_routing||0}</span></div><p>题目覆盖 ${row.task_count}/${dim.task_count}；对手覆盖 ${(row.opponents||[]).length}/${Math.max(0,models.size-1)}。${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</p><p>任务：${esc((row.task_ids||[]).join('、')||'无')}</p><p>对手：${esc((row.opponents||[]).join('、')||'无')}</p>${battles?`<details><summary>对战记录（${row.total} 场）</summary><div class="dim-table-wrap"><table class="dim-battle-table"><thead><tr><th>对战 ID</th><th>任务</th><th>对手</th><th>本行结果</th><th>来源</th></tr></thead><tbody>${battles}</tbody></table></div></details>`:''}</div>`;
+    }
+    function drawLeaders(){
+      const leaders=new Map();let valid=0,tied=0;
+      for(const dim of collection){
+        if(!dim.task_count)continue;
+        const first=(dim.rows.all||[]).filter(row=>rank(row)===1&&rate(row)!=null);
+        if(!first.length)continue;
+        valid++;if(first.length>1)tied++;
+        for(const row of first){
+          if(!leaders.has(row.model))leaders.set(row.model,[]);
+          leaders.get(row.model).push({dim,row,tied:first.length>1});
+        }
+      }
+      const entries=[...leaders].sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]));
+      $('dim-leaders-meta').textContent=`全部已计分对战（含超时失败分流） · ${metric()==='half'?'胜率（平局折半）':'胜率（排除平局）'} · ${valid}/${collection.length} 个赛道有有效胜率 · ${tied} 个赛道并列第一`;
+      const track=({dim,row,tied})=>`<li><button type="button" class="dim-leader-track" data-category="${esc(dim.code)}" title="查看 ${esc(name(dim))} 的全部已计分对战排行" aria-label="${esc(name(dim))}，胜率 ${pct(rate(row))}${tied?'，并列领跑':''}，${row.total} 场，其中超时分流 ${row.source_counts?.failure_routing||0} 场，覆盖 ${row.task_count}/${dim.task_count} 题"><span class="dim-leader-label">${esc(name(dim))}</span><span class="dim-leader-rate">${pct(rate(row))}</span><span class="dim-leader-evidence"><span>${row.total} 场</span><span>超时分流 ${row.source_counts?.failure_routing||0} 场</span><span>覆盖 ${row.task_count}/${dim.task_count} 题</span>${tied?'<span>并列领跑</span>':''}${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</span></button></li>`;
+      $('dim-leader-cards').innerHTML=entries.map(([model,tracks])=>`<article class="dim-leader-card" data-model="${esc(model)}"><div class="dim-leader-head"><h4 class="dim-leader-name"><span class="dim-leader-model">${esc(model)}</span>${models.get(model)?.is_new?'<span class="dim-leader-new">新</span>':''}</h4><span class="dim-leader-count">领跑 ${tracks.length}</span></div><ul class="dim-leader-tracks">${tracks.slice(0,3).map(track).join('')}</ul>${tracks.length>3?`<details class="dim-leader-more"><summary>其余 ${tracks.length-3} 个赛道</summary><ul class="dim-leader-tracks">${tracks.slice(3).map(track).join('')}</ul></details>`:''}</article>`).join('')||'<p class="dim-empty">当前口径下暂无有效胜率，未确定赛道代表模型。</p>';
+    }
+    function drawAbilities(){
+      const model=models.get($('dim-ability-model').value);if(!model)return;
+      const number=(value,digits=0)=>Number.isFinite(value)?value.toFixed(digits):'NA';
+      $('dim-ability-rank').textContent=model.rawRank_i==null?'NA':`#${model.rawRank_i} / ${models.size}`;
+      $('dim-ability-rating').textContent=number(model.r_i,2);
+      $('dim-ability-ci').textContent=Number.isFinite(model.r_lower_i)&&Number.isFinite(model.r_upper_i)?`${number(model.r_lower_i,2)}～${number(model.r_upper_i,2)}`:'NA';
+      const alpha=data.metadata?.engine_config?.significance_level;
+      $('dim-ability-ci-label').textContent=`${Number.isFinite(alpha)?number((1-alpha)*100,0)+'% ':''}评分置信区间`;
+      $('dim-ability-rank-range').textContent=Array.isArray(model.rankSpread_i)?`可能名次：第 ${model.rankSpread_i.join('～')} 名`:'可能名次：NA';
+      $('dim-ability-battles').textContent=number(model.N_vote_i);
+      const strengths=[],weaknesses=[],unavailable=[];
+      for(const dim of collection){
+        const row=(dim.rows.all||[]).find(row=>row.model===model.model);
+        if(!row||row.decisive_winrate==null){unavailable.push({dim,row});continue;}
+        (row.wins>row.losses?strengths:weaknesses).push({dim,row});
+      }
+      const order=direction=>(a,b)=>direction*(a.row.wins*b.row.decisive-b.row.wins*a.row.decisive)||b.row.task_count-a.row.task_count||b.row.total-a.row.total||a.dim.code.localeCompare(b.dim.code);
+      strengths.sort(order(-1));weaknesses.sort(order(1));
+      const limit=weaknesses.length||5;
+      const track=kind=>({dim,row})=>`<li><button type="button" class="dim-ability-track" data-kind="${kind}" data-category="${esc(dim.code)}" title="查看 ${esc(name(dim))} 的全部对战排行" aria-label="${esc(name(dim))}，${pct(row.decisive_winrate)}，${row.total} 场，覆盖 ${row.task_count}/${dim.task_count} 题"><span class="dim-ability-label">${esc(name(dim))}</span><span class="dim-ability-bar" aria-hidden="true"><span class="dim-ability-fill" style="width:${Math.max(0,Math.min(100,row.decisive_winrate*100))}%"></span></span><span class="dim-ability-rate">${pct(row.decisive_winrate)}</span><span class="dim-ability-evidence"><span>${row.total} 场</span><span>覆盖 ${row.task_count}/${dim.task_count} 题</span>${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</span></button></li>`;
+      const remaining=strengths.slice(limit);
+      $('dim-ability-strengths').innerHTML=strengths.length?`<ul class="dim-ability-list">${strengths.slice(0,limit).map(track('strength')).join('')}</ul>${remaining.length?`<details class="dim-ability-more" id="dim-ability-more"><summary><span class="dim-more-show">展开其余 ${remaining.length} 个优势赛道</span><span class="dim-more-hide">收起其余 ${remaining.length} 个优势赛道</span></summary><ul class="dim-ability-list">${remaining.map(track('strength')).join('')}</ul></details>`:''}`:'<p class="dim-empty">暂无胜率高于 50% 的赛道。</p>';
+      $('dim-ability-weaknesses').innerHTML=weaknesses.length?`<ul class="dim-ability-list">${weaknesses.map(track('weakness')).join('')}</ul>`:'<p class="dim-empty">暂无胜率低于或等于 50% 的赛道。</p>';
+      $('dim-ability-strength-title').textContent=`最有代表性的能力 · 优势赛道（${strengths.length}）`;
+      $('dim-ability-weak-title').textContent=`待提升赛道（${weaknesses.length}）`;
+      $('dim-ability-summary').textContent=`${model.model}${model.is_new?' · 新模型':''} · 优势 ${strengths.length} 个 · 待提升 ${weaknesses.length} 个 · 暂无有效胜率 ${unavailable.length} 个`;
+      $('dim-ability-unavailable').innerHTML=unavailable.length?`<details class="dim-ability-unavailable"><summary>暂无有效胜率的赛道（${unavailable.length}）</summary><ul>${unavailable.map(({dim})=>`<li>${esc(name(dim))} · ${dim.task_count?'无有效胜负':'暂无题目'}</li>`).join('')}</ul></details>`:'';
+    }
+    function draw(){
+      const dim=selected();if(!dim)return;
+      const rows=[...(dim.rows[source()]||[])].sort((a,b)=>(rank(a)??Infinity)-(rank(b)??Infinity)||a.model.localeCompare(b.model));
+      const evidence=(dim.evidence||[]).filter(b=>source()==='all'||b.decided_by==='judge');
+      const judge=evidence.filter(b=>b.decided_by==='judge').length;
+      const routed=evidence.filter(b=>b.decided_by==='failure_routing').length;
+      $('dim-meta').textContent=`${data.dimensions.version} · ${dim.scenario_domain} · ${name(dim)} · ${dim.task_count} 道题 · ${evidence.length} 场对战（LLM 裁判 ${judge}，失败分流 ${routed}）${dim.task_count&&dim.task_count<3?' · 样本有限':''}`;
+      $('dim-list').innerHTML=dim.task_count?rows.map(row=>{
+        const value=rate(row),position=rankText(row,rows),isNew=models.get(row.model)?.is_new;
+        return `<details class="dim-model-row"><summary aria-label="${esc(row.model)}，${position==='NA'?'暂无排名':position+' 名'}，${pct(value)}，${row.total} 场，覆盖 ${row.task_count}/${dim.task_count} 题${row.task_count<3?'，样本有限':''}"><span class="dim-rank" title="${esc(position)}">${rank(row)==null?'NA':rank(row)}${position.startsWith('并列 ')?'<small>并列</small>':''}</span><span class="dim-name">${esc(row.model)}${isNew?'<span class="dim-new">新</span>':''}</span><span class="dim-track" aria-hidden="true"><span class="dim-fill" style="display:block;width:${value==null?0:Math.max(0,Math.min(100,value*100))}%"></span></span><span class="dim-value">${pct(value)}</span><span class="dim-count">${row.total} 场</span><span class="dim-row-meta"><span>覆盖 ${row.task_count}/${dim.task_count} 题</span>${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</span></summary>${rowDetails(row,dim)}</details>`;
+      }).join('')||'<p class="dim-empty">当前来源下暂无对战记录。</p>':'<p class="dim-empty">该分类暂无题目，未生成排名。</p>';
+    }
+    for(const id of ['dim-category','dim-source','dim-metric'])$(id).addEventListener('change',draw);
+    $('dim-metric').addEventListener('change',drawLeaders);
+    $('dim-leader-cards').addEventListener('click',event=>{
+      const button=event.target.closest('.dim-leader-track');if(!button)return;
+      $('dim-category').value=button.dataset.category;$('dim-source').value='all';draw();
+      $('dim-list').scrollIntoView({block:'start'});
+      $('dim-category').focus({preventScroll:true});
+    });
+    $('dim-ability-model').addEventListener('change',drawAbilities);
+    $('dim-abilities').addEventListener('click',event=>{
+      const button=event.target.closest('.dim-ability-track');if(!button)return;
+      $('dim-category').value=button.dataset.category;$('dim-source').value='all';$('dim-metric').value='decisive';draw();drawLeaders();
+      $('dim-list').scrollIntoView({block:'start'});$('dim-category').focus({preventScroll:true});
+    });
+    section.hidden=false;
+    if($('dim-nav'))$('dim-nav').hidden=false;
+    draw();
+    drawLeaders();
+    drawAbilities();
+  };
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+</script>

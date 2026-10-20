@@ -1,0 +1,27 @@
+{
+  "tasks": "../data/14_final/tasks.jsonl",
+  "scoring_config": "config.json",
+  "battles": ["out/direct7_dual_leaderboards_20260924_160421/retry_replaces_old/battles.jsonl"],
+  "full_archives": [
+    "out/direct6_deepseek_5min_20260923_155217/battles_full.jsonl",
+    "out/direct6_deepseek_retry_judge_20260923_183132/battles_full.jsonl",
+    "out/gemma26_incremental_20260924/battles_full.jsonl"
+  ],
+  "model_dirs": {
+    "Ling-3.0-tiny": "../sandbox-image/results/data14_beijing_20260922_154643/Ling-3.0-tiny",
+    "Qwen3.5-9B": "../sandbox-image/results/data14_beijing_20260922_154643/Qwen3.5-9B",
+    "Qwen3.5-35B-A3B": "../sandbox-image/results/data14_beijing_20260922_154643/Qwen3.5-35B-A3B",
+    "Qwen3.6-27B": "../sandbox-image/results/data14_beijing_20260922_154643/Qwen3.6-27B",
+    "Qwen3.6-35B-A3B": "../sandbox-image/results/data14_beijing_20260922_154643/Qwen3.6-35B-A3B",
+    "gemma-4-31B-it": "../sandbox-image/results/data14_beijing_20260922_154643/gemma-4-31B-it",
+    "gemma-4-26B-A4B-it": "../sandbox-image/results/data14_gemma26b_direct_20260923_104129/gemma-4-26B-A4B-it"
+  },
+  "excluded_tasks": {"tooluse_research_report_proposal_multiturn_050_zh": "用户决定暂时排除；所有模型主榜、体检和重试统计一致排除。"},
+  "flagged_tasks": {"tooluse_education_research_other_multiturn_027_zh": "DOCX 内部路径异常；问题暂挂，任务保留，异常归因待核查。"},
+  "notes": [
+    "每模型每任务取指定目录中首次非重试、日志确认每轮300秒的终态运行；不优先选择成功记录。",
+    "600秒恢复仅统计首次超时之后、下一次独立运行之前的首个自动重试；运行完成不代表交付成功。",
+    "只保留原榜已调度的对战组合；双方完成时仅复用完全相同轨迹的裁判判定；超时沿用失败分流，其他终止错误不参与总榜但进入体检。",
+    "各模型沿用历史端点配置，输入上限未完成统一核验；当前统一的是轮次预算与运行选取，并非全部评测条件已经等同。"
+  ]
+}

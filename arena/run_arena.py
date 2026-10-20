@@ -363,7 +363,7 @@ def call_judge(prompt: str, *, cfg: dict[str, Any], base_url: str, api_key: str)
     max_retries = int(cfg.get("max_retries") or 6)
 
     last: Exception | None = None
-    for attempt in range(max_retries):
+    for attempt in range(max_retries + 1):
         req = urllib.request.Request(
             url, data=body,
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
@@ -378,9 +378,9 @@ def call_judge(prompt: str, *, cfg: dict[str, Any], base_url: str, api_key: str)
             return {"content": content, "usage": payload.get("usage")}
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, JudgeError, OSError) as exc:
             last = exc
-            if attempt < max_retries - 1:
+            if attempt < max_retries:
                 time.sleep(min(2 ** attempt, 30) + random.random())
-    raise JudgeError(f"裁判调用失败（重试 {max_retries} 次）: {last}")
+    raise JudgeError(f"裁判调用失败（已重试 {max_retries} 次）: {last}")
 
 
 # ---------------------------------------------------------------------------

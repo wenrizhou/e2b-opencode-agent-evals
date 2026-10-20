@@ -133,3 +133,121 @@ This verifies the path from existing trajectories through judging to export;
 it does not validate live batch generation, formal comparability or judge quality.
 The report records the different transports, missing image digests, unfrozen
 prompt and a planning-task verdict that needs review before prompt freezing.
+
+## Post-leaderboard behavior metrics (optional)
+
+After exporting a leaderboard, the independent postprocess stage can judge
+execution behavior and judge-reason keywords. It reads the exact first 300-second
+run manifest and the fixed correction-label set; it never refits BT or changes
+`battles.jsonl`:
+
+```bash
+python3 arena/build_leaderboard.py \
+  --battles arena/out/direct7_first300_20260928/battles.jsonl \
+  --out arena/out/direct7_first300_20260928/leaderboard \
+  --postprocess-spec arena/postprocess_direct7.json
+```
+
+The command above creates a zero-request plan/aggregate preview. Add
+`--postprocess-run` only after the behavior judge model, prompt, endpoint and
+credential environment have been explicitly approved:
+
+```bash
+python3 arena/build_leaderboard.py ... \
+  --postprocess-spec arena/postprocess_direct7.json --postprocess-run
+```
+
+The standalone equivalent is `arena/postprocess_leaderboard.py`. Its output
+folder contains `plan.json`, append-only `judgments.jsonl`, `behavior_metrics.json`
+and a signature. Failed requests can be retried; successful judgments are reused.
+A changed input, label version, judge, prompt or endpoint requires a new output
+folder. The judge archive is redacted before persistence and never stores API keys,
+raw exceptions or request headers.
+
+The correction denominator is fixed by
+`data/14_final/correction_labels_v2/correction_events.jsonl` (45 labeled user
+turns). A response that never reached the turn or has incomplete evidence is
+reported separately and is not silently counted as implemented. Bash recovery
+merges consecutive repairs of one command problem and excludes 600-second whole
+-task retries. Tool hallucination requires runtime evidence that a nonexistent
+**tool name** was rejected; shell syntax errors, missing dependencies, timeouts and
+invalid arguments are not sufficient. Judge-reason categories use only reasons
+matched to both selected first-run files; the pooled baseline is weighted by the
+number of valid reason records. Zero baselines yield `NA` for the multiple.
+
+### Behavior Judge v2
+
+The three execution metrics use separate prompts in
+`arena/prompts/judge_{steerability,bash_recovery,tool_hallucination}_v2.md`.
+Correction evidence includes user requirements through the labeled turn, only
+that turn's assistant response and calls, and available attachments/snapshots.
+Bash evidence includes user requirements and chronological bash calls. Tool
+hallucination evidence includes only invalid calls with an explicit runtime
+rejection of a nonexistent tool name.
+
+Rule screening remains enabled. Unreached correction turns, missing evidence,
+no-bash traces and tool-call coverage are resolved or marked unassessable without
+a judge request. Complete tool traces without invalid calls are evaluable zeros;
+invalid calls without explicit nonexistent-tool evidence are unassessable. Inputs
+over the configured size limit are unassessable, never silently truncated. Thus
+the number of metric records is not the number of API requests.
+
+The judge returns compact conclusions and call IDs. The program validates IDs,
+chronology and nonduplication, derives command evidence and retry counts, and
+records safe failure stages/codes. A completed bash tool status alone does not
+prove command success; the judge must also check the output.
+
+Run these metrics independently of the legacy fixed-category reason classifier:
+
+```bash
+/opt/conda/envs/e2b-arena/bin/python arena/postprocess_leaderboard.py \
+  --spec arena/postprocess_direct7.json \
+  --out arena/out/direct7_first300_20260928/behavior_metrics_v2 \
+  --kinds steerability bash_recovery tool_hallucination --run
+```
+
+Omit `--run` to create an offline plan. All models must use the same v2 rules and
+prompts in a new directory; do not import v1 judgments. Repeating the command
+reuses validated results within that directory and retries unresolved requests.
+The existing leaderboard and reason-discovery frequency table are unchanged.
+
+## Discovering Frequent Judge Reasons
+
+The reason-discovery workflow is independent of the older fixed-seven-category
+`loss_reasons` implementation. It discovers candidate reasons from actual losing
+battle explanations. It does not refit BT or publish diagnostic categories.
+
+`extract_valid_judge_reasons.py` filters the current battle pool by decisive
+outcome, judge decision, matching first-300-second runs and a nonempty reason.
+`discover_judge_reasons.py` extracts labels and verbatim evidence in batches.
+`merge_reason_labels.py` then normalizes those labels in batches, performs a
+global synonym merge, and reviews merged members against the original evidence.
+The review can split overbroad groups; final names remain candidates for review.
+
+For the prepared direct7 batch directories, resume local normalization with
+`--run --workers 4`; use `--retry-with-ids --run --workers 2` when the judge
+cannot reliably copy source label text. Completed local batches are reused.
+To run global merging and evidence review, then export frequencies:
+
+```bash
+python3 arena/merge_reason_labels.py \
+  --discovery-dir arena/out/direct7_first300_20260928/reason_discovery_v1 \
+  --out-dir arena/out/direct7_first300_20260928/reason_merge_v1 \
+  --global-merge --review --run --workers 4
+```
+
+Omit `--run` to re-export from already successful global/review caches. Requests
+are bound to their prompt, judge model and endpoint fingerprint; changed inputs
+require a fresh directory. Failed attempts are retained in global/review archives.
+
+Outputs are `merged_reason_frequency.{json,csv,md}`, `label_mapping.json` and
+`merged_reason_evidence.jsonl`. Each reason counts distinct battle UIDs, not raw
+label mentions or distinct tasks. The denominator is every screened input reason,
+including records whose extraction returned no labels. Multiple causes can occur
+in one battle, so percentages can sum above 100%. These are reason mention rates,
+not task defect rates. The report records the denominator and source hashes.
+
+For report-level parent categories above these fine labels, see
+[`REASON_TAXONOMY.md`](REASON_TAXONOMY.md). The separate resumable runner proposes
+explicit failure labels and reviews coverage; it does not replace the legacy
+seven-category report or compute battle mention rates automatically.

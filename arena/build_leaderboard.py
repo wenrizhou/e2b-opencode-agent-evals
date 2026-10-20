@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export Agent Arena battles through the vendored text-Arena BT implementation.
 
-No sandbox, inference request or judge request is made. See LEADERBOARD.md.
+BT export is offline; explicitly requested postprocessing can call a judge. See LEADERBOARD.md.
 """
 
 from __future__ import annotations
@@ -413,7 +413,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=ARENA / "out" / "leaderboards" / "latest")
     parser.add_argument("--require-publishable", action="store_true",
                         help="export provisional scores but exit 3 if listing checks fail")
+    parser.add_argument("--postprocess-spec", type=Path, help="optional independent behavior/reason metrics stage after export")
+    parser.add_argument("--postprocess-run", action="store_true", help="call judge in optional postprocess stage; default is offline preview")
     args = parser.parse_args(argv)
+    if args.postprocess_run and not args.postprocess_spec:
+        parser.error("--postprocess-run requires --postprocess-spec")
     try:
         report = build_report(load_pool(args.battles), load_config(args.config))
         export_report(report, args.out)
@@ -422,6 +426,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print(f"Exported {len(report['rows_fit'])} models from {report['metadata']['battle_count']} battles: "
           f"{args.out.resolve() / 'leaderboard.md'}")
+    if args.postprocess_spec:
+        from postprocess_leaderboard import main as postprocess_main
+        post_args = ["--spec", str(args.postprocess_spec), "--leaderboard", str(args.out / "leaderboard.json"),
+                     "--out", str(args.out / "behavior_metrics"), "--battles", *map(str, args.battles)]
+        if args.postprocess_run:
+            post_args.append("--run")
+        code = postprocess_main(post_args)
+        if code:
+            return code
     if not report["publication"]["ready"]:
         print("Provisional: " + ", ".join(report["publication"]["reasons"]))
         if args.require_publishable:

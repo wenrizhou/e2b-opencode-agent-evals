@@ -113,6 +113,7 @@ Thumbs.db
 # Layout is documented in data/README.md.
 /data/
 /outputs/
+/arena/new_model.local.json
 
 # Viewer runtime leftovers
 trajectory_viewer/logs/

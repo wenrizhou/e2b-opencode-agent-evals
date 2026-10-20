@@ -64,6 +64,18 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
+def load_reason_taxonomy(path):
+    taxonomy=read_json(path)
+    categories=taxonomy['categories']
+    ids=[c['id'] for c in categories]
+    if not taxonomy.get('version') or not ids or len(ids)!=len(set(ids)):
+        raise ValueError('invalid taxonomy version or duplicate categories')
+    for c in categories:
+        if not all(isinstance(c.get(k),str) and c[k].strip() for k in ('id','name','definition','exclude')):
+            raise ValueError('category definitions and boundaries are required')
+    return taxonomy
+
+
 def load_env_file(path):
     """Read the simple local .env format without importing the evaluator."""
     path=Path(path)
@@ -240,6 +252,22 @@ def required_reason(answer):
         raise ValueError('judge result requires a nonempty reason')
 
 
+def normalize_loss_reason_answer(answer):
+    """Preserve a judge's per-mention explanations when it omits the outer one.
+
+    This only repairs the envelope: validity, categories and exact quotations are
+    still checked normally. Never invent an explanation for an empty response.
+    """
+    if not isinstance(answer, dict) or (isinstance(answer.get('reason'), str) and answer['reason'].strip()):
+        return answer, False
+    mentions=answer.get('mentions')
+    if not isinstance(mentions, list) or not mentions or any(
+            not isinstance(m, dict) or not isinstance(m.get('reason'), str) or not m['reason'].strip()
+            for m in mentions):
+        return answer, False
+    return {**answer, 'reason':'\n'.join(m['reason'] for m in mentions)}, True
+
+
 def validate_answer(kind, answer, payload):
     if kind == 'steerability':
         required_reason(answer)
@@ -307,17 +335,21 @@ def validate_answer(kind, answer, payload):
             raise ValueError('invalid reason classification')
         mentions={}
         for mention in answer['mentions']:
+            if not isinstance(mention, dict):
+                raise ValueError('invalid reason classification')
             cat, quote=mention.get('category'),mention.get('quote')
-            if cat not in CATEGORIES or not isinstance(quote,str) or not quote or quote not in payload['reason']:
+            categories=payload.get('category_labels',CATEGORIES)
+            if cat not in categories or not isinstance(quote,str) or not quote.strip() or quote not in payload['reason']:
                 raise ValueError('invalid category or nonverbatim quote')
-            mentions.setdefault(cat,mention)
+            mentions.setdefault(cat,dict(category=cat,quote=quote))
         if not answer['valid'] and mentions:raise ValueError('invalid reason cannot have mentions')
         return dict(valid=answer['valid'], mentions=list(mentions.values()), reason=answer['reason'])
     raise ValueError('unknown metric')
 
 
-def aggregate(models, jobs, results, total_losses, run_failures=None):
-    out=dict(schema_version='agent_arena_behavior.v1',models={},medians={},category_labels=CATEGORIES)
+def aggregate(models, jobs, results, total_losses, run_failures=None, category_labels=None):
+    categories=CATEGORIES if category_labels is None else category_labels
+    out=dict(schema_version='agent_arena_behavior.v1',models={},medians={},category_labels=categories)
     for model in models:
         dest=out['models'][model]=dict(metrics={})
         for kind in KINDS:
@@ -336,7 +368,7 @@ def aggregate(models, jobs, results, total_losses, run_failures=None):
                     judge_reason_coverage=len(valid)/total_losses[model] if not pending and total_losses[model] else None,
                     coverage=(len(valid)+len(failed))/total_losses[model] if not pending and total_losses[model] else None,
                     categories={k:dict(count=counts[k],rate=counts[k]/len(valid) if valid and not pending else None,
-                                       baseline=None,lift=None) for k in CATEGORIES},evidence=evidence)
+                                       baseline=None,lift=None) for k in categories},evidence=evidence)
                 continue
             extra={}
             if kind=='steerability':
@@ -376,7 +408,7 @@ def aggregate(models, jobs, results, total_losses, run_failures=None):
     reasons=[out['models'][m]['loss_reasons'] for m in models]
     if not any(x['pending'] for x in reasons):
         n=sum(x['valid_reasons'] for x in reasons)
-        for cat in CATEGORIES:
+        for cat in categories:
             baseline=sum(x['categories'][cat]['count'] for x in reasons)/n if n else None
             for x in reasons:
                 c=x['categories'][cat];c['baseline']=baseline
@@ -406,7 +438,7 @@ def failure_code(stage, exc):
             'archive':'result could not be sanitized'}[stage]
 
 
-def execute_jobs(jobs, out, *, signature, judge=None, workers=1, limit=None, judge_model=None, legacy_judge_model=None):
+def execute_jobs(jobs, out, *, signature, judge=None, workers=1, limit=None, judge_model=None, legacy_judge_model=None, on_progress=None):
     """Append every attempt; cache only validated success. Hold one writer lock.
 
     A cached row is reused only when its (job_id, prompt_sha256, judge_model) equals a current job's;
@@ -444,9 +476,16 @@ def execute_jobs(jobs, out, *, signature, judge=None, workers=1, limit=None, jud
                 stage='redaction'
                 answer=safe(answer)
                 stage='validation'
+                original_answer=answer
+                normalized=False
+                if job['kind']=='loss_reasons':
+                    answer,normalized=normalize_loss_reason_answer(answer)
                 checked=validate_answer(job['kind'],answer,job['payload'])
                 stage='archive'
                 row.update(status='ok',result=safe(checked),usage=safe(response.get('usage')))
+                if normalized:
+                    row.update(response_normalization='promote_per_mention_reasons',
+                               original_result=safe(original_answer))
             except Exception as exc:
                 # Never persist response bodies, raw exceptions, URLs or credential-bearing headers.
                 row.update(status='error',error_type=type(exc).__name__,error_stage=stage,
@@ -458,6 +497,7 @@ def execute_jobs(jobs, out, *, signature, judge=None, workers=1, limit=None, jud
                 row=future.result();stream.write(dumps(row)+'\n');stream.flush();os.fsync(stream.fileno())
                 if row['status']=='ok':results[row['job_id']]=row['result']
                 print(f"postprocess {len(results)}/{len(jobs)} {futures[future]['kind']} {row['status']}",flush=True)
+                if on_progress is not None:on_progress(results,row)
         return results
 
 
@@ -510,6 +550,9 @@ def build_plan(spec_path, *, leaderboard=None, battles=None, kinds=None):
     if unknown: raise ValueError(f'unknown postprocess kind: {sorted(unknown)}')
     spec_path=Path(spec_path).resolve();spec=read_json(spec_path)
     resolve=lambda name:(spec_path.parent/spec[name]).resolve()
+    reason_taxonomy=load_reason_taxonomy(resolve('reason_taxonomy')) if spec.get('reason_taxonomy') else None
+    reason_prompt=ARENA/'prompts/judge_loss_reasons_v2.md' if reason_taxonomy else LOSS_REASON_PROMPT
+    category_labels={c['id']:c['name'] for c in reason_taxonomy['categories']} if reason_taxonomy else CATEGORIES
     report_path=Path(leaderboard).resolve() if leaderboard else resolve('leaderboard')
     battle_paths=[Path(p).resolve() for p in battles] if battles else [(spec_path.parent/p).resolve() for p in spec['battles']]
     task_path=resolve('tasks');label_dir=resolve('correction_labels');run_path=resolve('run_manifest')
@@ -544,12 +587,17 @@ def build_plan(spec_path, *, leaderboard=None, battles=None, kinds=None):
             raise ValueError('correction turn text mismatch')
         label_groups[label['task_id']].append(label)
     paths=[spec_path,report_path,task_path,run_path,label_dir/'manifest.json',label_dir/'correction_events.jsonl',
-           *PROMPTS.values(),LOSS_REASON_PROMPT,Path(__file__),ROOT/'sandbox-image/credential_redaction.py',*battle_paths]
+           *PROMPTS.values(),reason_prompt,Path(__file__),ROOT/'sandbox-image/credential_redaction.py',*battle_paths]
+    if reason_taxonomy:paths.append(resolve('reason_taxonomy'))
     jobs=[]
     def add(kind,model,tid,payload,evidence,result=None,suffix=''):
         payload=safe(payload)
-        prompt_path=PROMPTS.get(kind, LOSS_REASON_PROMPT)
-        prompt=prompt_path.read_text()+'\n\n'+dumps(dict(kind=kind,data=payload))
+        prompt_path=PROMPTS.get(kind, reason_prompt)
+        if kind=='loss_reasons' and reason_taxonomy:
+            payload={**payload,'category_labels':category_labels}
+            request=dict(taxonomy=reason_taxonomy,data=payload)
+        else:request=dict(kind=kind,data=payload)
+        prompt=prompt_path.read_text()+'\n\n'+dumps(request)
         job=dict(id=f'{kind}:{model}:{tid}:{suffix}',kind=kind,model=model,task_id=tid,
                  payload=payload,evidence=safe(evidence),prompt_sha256=digest(prompt.encode()),status='pending')
         if result is not None:job.update(status='automatic',result=result)
@@ -676,16 +724,18 @@ def build_plan(spec_path, *, leaderboard=None, battles=None, kinds=None):
     signature=digest(dict(inputs=fingerprints,judge=judge_cfg,endpoint_sha256=endpoint_hash,jobs=[(j['id'],j['prompt_sha256'],j.get('result')) for j in jobs]))
     return dict(jobs=jobs,models=models,total_losses={m:losses[m] for m in models},run_failures=run_failures,judge_cfg=judge_cfg,
         workers=int(spec.get('workers',4)),signature=signature,report_path=str(report_path),battle_paths=[str(p) for p in battle_paths],
-        kinds=list(selected_kinds),
+        kinds=list(selected_kinds),category_labels=category_labels,reason_taxonomy=reason_taxonomy,
         provenance=dict(inputs=fingerprints,judge_model=judge_cfg['model'],
-            prompt_sha256={kind:digest(path.read_bytes()) for kind,path in {**PROMPTS,'loss_reasons':LOSS_REASON_PROMPT}.items()},
+            prompt_sha256={kind:digest(path.read_bytes()) for kind,path in {**PROMPTS,'loss_reasons':reason_prompt}.items()},
             endpoint_sha256=endpoint_hash,label_version=label_meta.get('annotation_version','v1'),fixed_correction_denominator=len(labels),
             run_manifest_sha256=digest(run_path.read_bytes()),max_input_chars=max_chars,reason_audit=dict(reason_audit)),
         battle_pool_sha256=report['metadata']['battle_pool_sha256'])
 
 
 def publish_summary(plan, results, out):
-    summary=aggregate(plan['models'],plan['jobs'],results,plan['total_losses'],plan.get('run_failures'))
+    summary=aggregate(plan['models'],plan['jobs'],results,plan['total_losses'],plan.get('run_failures'),
+                      category_labels=plan.get('category_labels'))
+    if plan.get('reason_taxonomy'):summary['reason_taxonomy']=plan['reason_taxonomy']
     if 'loss_reasons' not in plan.get('kinds',KINDS):
         for model in summary['models'].values():
             model['loss_reasons'].update(status='pending',coverage=None)
