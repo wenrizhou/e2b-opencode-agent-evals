@@ -70,6 +70,7 @@ evaluation conditions.
 | Area | Files and documentation |
 |---|---|
 | Sandbox image and harness | `sandbox-image/Dockerfile`, `sandbox-image/opencode.json`, `sandbox-image/README.md` |
+| Direct model access and launch runbook | `sandbox-image/DIRECT_MODEL_RUNBOOK.md` (verified job expose workflow, proxy/TLS troubleshooting, and experiment settings) |
 | Evaluation scheduling | `sandbox-image/run_task_eval.py`, `sandbox-image/run_single_turn_eval.py` |
 | Model configuration and relay | `sandbox-image/opencode_runtime_config.py`, `sandbox-image/e2b_model_relay.py` |
 | Scoring and normalization | `scoring/README.md`, `scoring/graders.py`, `scoring/normalize.py`, `scoring/judge.py` |
@@ -80,6 +81,13 @@ evaluation conditions.
 Read the relevant module documentation before changing its workflow. Resolve
 versions, image digests, and task counts from current configuration or run data
 instead of treating documentation examples as permanent constraints.
+
+## Leaderboard And Report Scope
+
+- Confirm with the user before adding new leaderboard or report sections,
+  generated analysis, or other user-facing content beyond the requested scope.
+- Do not restore the removed all-dimension focus summary or dimension prose
+  analysis without explicit user approval.
 
 ## Validation Requirements
 
