@@ -8,6 +8,7 @@ are copied unchanged. Quality flags are not applied in this step.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import json
 import sys
 from collections import Counter
@@ -73,18 +74,26 @@ def filter_file(
     *,
     limit: Optional[int] = None,
     progress_every: int = 5000,
+    source_role: Optional[str] = SOURCE_ROLE,
+    key_field: Optional[str] = None,
+    removed_output: Optional[Path] = None,
 ) -> Counter[str]:
     if not input_path.is_file():
         raise ValueError(f"输入文件不存在或不是文件：{input_path}")
     if input_path.resolve() == unique_output.resolve():
         raise ValueError("输出文件不能与输入文件相同")
+    if removed_output is not None:
+        if removed_output.resolve() in {input_path.resolve(), unique_output.resolve()}:
+            raise ValueError("重复记录输出不能与输入或保留输出相同")
+        removed_output.parent.mkdir(parents=True, exist_ok=True)
     unique_output.parent.mkdir(parents=True, exist_ok=True)
 
     stats: Counter[str] = Counter()
-    seen_keys: set[str] = set()
+    seen_keys: dict[str, Any] = {}
     with (
         input_path.open("r", encoding="utf-8") as input_file,
         unique_output.open("w", encoding="utf-8") as unique_file,
+        (removed_output.open("w", encoding="utf-8") if removed_output else nullcontext()) as removed_file,
     ):
         for line in input_file:
             if not line.strip():
@@ -98,14 +107,16 @@ def filter_file(
             if not isinstance(record, dict):
                 stats["invalid_source_record"] += 1
                 continue
-            if record.get("snapshot_role") != SOURCE_ROLE:
+            if source_role is not None and record.get("snapshot_role") != source_role:
                 stats["skipped_other_roles"] += 1
                 continue
             if limit is not None and stats["source_single_turn"] >= limit:
                 break
 
             stats["source_single_turn"] += 1
-            key = dedup_key(record)
+            key = record.get(key_field) if key_field else dedup_key(record)
+            if not isinstance(key, str) or not key:
+                key = None
             if key is None:
                 unique_file.write(
                     json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -114,8 +125,11 @@ def filter_file(
                 stats["unique_without_hash"] += 1
             elif key in seen_keys:
                 stats["exact_duplicates_dropped"] += 1
+                if removed_file is not None:
+                    record["_dedup"] = {"stage": "exact", "kept": seen_keys[key]}
+                    removed_file.write(json.dumps(record, ensure_ascii=False) + "\n")
             else:
-                seen_keys.add(key)
+                seen_keys[key] = record.get("request_id")
                 unique_file.write(
                     json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
                 )
