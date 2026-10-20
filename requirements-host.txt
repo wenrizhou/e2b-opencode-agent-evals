@@ -1,0 +1,16 @@
+# 宿主机（开发机）侧统一环境：一个 venv 覆盖「生成轨迹 → 裁判判分 → BT 出榜 → HTML 导出」全部流程。
+# 用法见 scripts/bootstrap_venv.sh。沙箱镜像内的依赖是另一份（sandbox-image/requirements.txt），与本文件无关。
+#
+# 依据（2026-10-09 扫描宿主侧全部脚本的第三方 import）：
+#   生成轨迹  sandbox-image/run_task_eval.py, create_eval_sandbox.py, arena/gen_trajectories.py → e2b, python-dotenv
+#   裁判判分  arena/run_arena.py → 仅标准库 urllib；vendored arena_plugin → numpy, pandas, pymysql, arena-rank, jax
+#   BT 出榜   arena/build_leaderboard.py → arena-rank, jax, numpy, pandas
+#   后处理    arena/postprocess_leaderboard.py, export_html.py, build_diagnostics.py → 仅标准库
+#   scoring   scoring/graders.py → pyyaml（已在 arena 完整集中）
+
+# 1) BT 拟合 + datasets 链（45 包，版本逐包对齐 tigan 源环境）
+-r arena/requirements-arena-full.txt
+
+# 2) 轨迹生成所需（版本取自 2026-09 以来一直在用的 e2b-env）
+e2b==2.39.1
+python-dotenv==1.2.3

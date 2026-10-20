@@ -34,6 +34,8 @@ python3 arena/gen_trajectories.py --models Qwen3.6-35B-A3B --limit 3 --dry-run
 
 脚本统一启用 `E2B_MODEL_RELAY=1`、`E2B_VALIDATE_API_KEY=false`、`KEEP_SANDBOX=0`，
 模型上游凭证留在宿主机，沙箱只使用本地中继占位凭证。
+显式 `--connection-mode direct` 可选择直连，此时参赛模型凭证按 runner 原有规则注入沙箱。
+默认仍是 relay。`--smoke-level full` 可执行模型工具调用准入冒烟，默认仍是 env 网络冒烟。
 模型部署的推理模式需自行确认并记录在配置中；`thinking` 是元数据。
 现有 runner 不支持传入 `extra_body`，脚本会拒绝非空值，避免配置被静默忽略。
 

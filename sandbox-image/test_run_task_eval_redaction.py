@@ -396,6 +396,32 @@ class RunTaskEvalRedactionTest(unittest.TestCase):
         self.assertIn("OPENAI_API_KEY=[REDACTED]", persisted)
         self.assertEqual(parsed["tokens"], value["tokens"])
 
+    def test_json_writer_preserves_redacted_examples_after_json_escaping(self) -> None:
+        cases = (
+            (
+                "Authorization: Bearer example-credential-value\nNext line",
+                "Authorization: [REDACTED]\nNext line",
+            ),
+            ('api_key="example-credential-value"', 'api_key="[REDACTED]"'),
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for raw, expected in cases:
+                with self.subTest(raw=raw):
+                    path = Path(temp_dir) / "trajectory.json"
+                    target.write_sanitized_json(
+                        path, {"run_status": "completed", "message": raw}
+                    )
+                    saved = json.loads(path.read_text(encoding="utf-8"))
+                    self.assertEqual(saved["run_status"], "completed")
+                    self.assertEqual(saved["message"], expected)
+                    self.assertNotIn("example-credential-value", path.read_text())
+
+    def test_known_runtime_secret_check_still_rejects_residual_secret(self) -> None:
+        secret = "synthetic-residual-credential-123456789"
+        with patch.dict(os.environ, {"EVAL_LLM_API_KEY": secret}, clear=False):
+            with self.assertRaisesRegex(target.RedactionError, "known runtime secret"):
+                target.assert_no_known_secrets(json.dumps({"message": secret}))
+
     def test_json_writer_fails_closed_without_persisting_input(self) -> None:
         class NotJsonSerializable:
             pass

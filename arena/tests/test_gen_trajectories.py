@@ -42,6 +42,7 @@ class GenerationTests(unittest.TestCase):
                         GEN_TEST_EVENTS=str(self.events), KEEP_SANDBOX="1", E2B_MODEL_RELAY="0")
         self.addCleanup(patch.stopall)
         patch.object(self.gen, "RUNNER", FAKE_RUNNER).start()
+        self.original_preflight = self.gen.run_preflight
         patch.object(self.gen, "run_preflight", return_value="offline network probe fixture\n").start()
 
     def set_models(self, pairs):
@@ -175,6 +176,26 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(rows[0]["status"], "failed")
         record = json.loads((self.out / rows[0]["path"]).read_text())
         self.assertEqual(record["stage"], "create_sandbox")
+
+    def test_explicit_direct_mode_is_validated_and_cannot_drift_on_resume(self):
+        self.set_models([("Alpha", "api/alpha")])
+        rows = self.gen.execute(self.plan("--connection-mode", "direct"), self.env)
+        self.assertEqual({r["status"] for r in rows}, {"completed"})
+        self.assertEqual({e["relay"] for e in self.event_rows()}, {"0"})
+        with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+            self.gen.execute(self.plan(), self.env)
+
+    def test_full_smoke_passes_selected_model_and_records_redacted_output(self):
+        plan = self.plan("--models", "Alpha", "--smoke-level", "full")
+        captured = []
+        def process(command, env, stop, **kwargs):
+            captured.append(env)
+            kwargs["stdout"].write("network probe offline fixture\n")
+            return 0
+        with patch.object(self.gen, "run_process", side_effect=process):
+            self.original_preflight(plan, self.env, threading.Event(), self.root / "smoke.log", 0)
+        self.assertEqual(captured[0]["SMOKE_LEVEL"], "full")
+        self.assertEqual(captured[0]["EVAL_LLM_MODEL"], "api/alpha")
 
     def test_existing_unmanaged_or_modified_results_are_rejected(self):
         (self.out / "Alpha").mkdir(parents=True)

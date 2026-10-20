@@ -49,7 +49,7 @@ record = {
     "task": {"task_id": args.task_id},
     "model": {"model_id": "wrong-model" if model.endswith("mismatch") else model},
     "sandbox": {"image": os.environ["EVAL_IMAGE"], "opencode_version": "1.18.16"},
-    "model_transport": {"type": "e2b_control_relay"},
+    "model_transport": {"type": "e2b_control_relay" if os.environ.get("E2B_MODEL_RELAY") == "1" else "direct"},
     "turn_logs": [{"idx": 1, "assistant_text": ["done"], "tools": []}],
     "artifacts": {"result.txt": str(artifact)},
     "redaction": {"applied": True, "fail_closed": True},

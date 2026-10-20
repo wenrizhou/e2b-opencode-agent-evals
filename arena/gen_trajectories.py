@@ -51,6 +51,8 @@ class Plan:
     turn_wait: int
     retry_failed: bool
     dry_run: bool
+    connection_mode: str = "relay"
+    smoke_level: str = "env"
 
 
 def read_json(path: Path) -> Any:
@@ -95,6 +97,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--concurrency", type=int, default=1, help="Maximum simultaneous task sandboxes")
     parser.add_argument("--per-model-concurrency", type=int, default=1)
     parser.add_argument("--turn-wait", type=int, default=300, help="Initial per-turn timeout; runner retry stays unchanged")
+    parser.add_argument("--connection-mode", choices=("relay", "direct"), default="relay")
+    parser.add_argument("--smoke-level", choices=("env", "full"), default="env")
     parser.add_argument("--retry-failed", action="store_true", help="Explicitly rerun previously failed tasks")
     parser.add_argument("--env-file", action="append", default=[], type=Path)
     parser.add_argument("--dry-run", action="store_true", help="Print the plan without credentials, SDK imports, or writes")
@@ -167,7 +171,8 @@ def build_plan(args: argparse.Namespace) -> Plan:
         raise ValueError("no tasks selected")
     return Plan(chosen, tasks, tasks_path, args.out.resolve(),
                 args.python or cfg["env"]["eval_python"], args.concurrency,
-                args.per_model_concurrency, args.turn_wait, args.retry_failed, args.dry_run)
+                args.per_model_concurrency, args.turn_wait, args.retry_failed, args.dry_run,
+                args.connection_mode, args.smoke_level)
 
 
 def load_environment(extra_files: list[Path]) -> dict[str, str]:
@@ -195,7 +200,8 @@ def runtime_environment(plan: Plan, env: dict[str, str]) -> dict[str, str]:
     url = urlsplit(env["EVAL_LLM_BASE_URL"])
     if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("EVAL_LLM_BASE_URL must be an HTTP(S) endpoint without credentials or query parameters")
-    child = dict(env, E2B_MODEL_RELAY="1", KEEP_SANDBOX="0", E2B_VALIDATE_API_KEY="false",
+    child = dict(env, E2B_MODEL_RELAY="1" if plan.connection_mode == "relay" else "0",
+                 KEEP_SANDBOX="0", E2B_VALIDATE_API_KEY="false",
                  OPENCODE_DISABLE_MODELS_FETCH="1", PYTHONUNBUFFERED="1")
     return child
 
@@ -221,7 +227,7 @@ def experiment_manifest(plan: Plan, env: dict[str, str]) -> dict[str, Any]:
             assets[raw] = actual
     code_paths = [Path(__file__).resolve(), RUNNER, SANDBOX / "opencode.json", SANDBOX / "opencode_runtime_config.py",
                   SANDBOX / "create_eval_sandbox.py", SANDBOX / "e2b_model_relay.py",
-                  SANDBOX / "sandbox_model_relay_server.py"]
+                  SANDBOX / "sandbox_model_relay_server.py", SANDBOX / "credential_redaction.py"]
     # Only non-secret settings that affect execution belong in the manifest.
     settings = {key: env.get(key) for key in (
         "EVAL_IMAGE", "E2B_TEMPLATE", "AGS_TEMPLATE", "E2B_DOMAIN", "E2B_DEDICATED_LINE",
@@ -284,7 +290,7 @@ finally:
     print(runner.redact_text(buffer.getvalue()))
 raise SystemExit(status)
 """
-    preflight_env = dict(env, SMOKE_LEVEL="env", EVAL_LLM_MODEL=plan.models[0]["gateway_model_id"])
+    preflight_env = dict(env, SMOKE_LEVEL=plan.smoke_level, EVAL_LLM_MODEL=plan.models[0]["gateway_model_id"])
     with log.open("w", encoding="utf-8") as stream:
         code_value = run_process([plan.python, "-c", code], preflight_env, stop,
                                  stdout=stream, cwd=SANDBOX, lock_fd=lock_fd)
@@ -322,7 +328,8 @@ def inspect_attempt(plan: Plan, model: dict[str, Any], task_id: str,
                 or (record.get("task") or {}).get("task_id") != task_id
                 or (record.get("model") or {}).get("model_id") != model["gateway_model_id"]
                 or (record.get("sandbox") or {}).get("image") != os_image(plan)
-                or ((record.get("model_transport") or {}).get("type") != "e2b_control_relay"
+                or ((record.get("model_transport") or {}).get("type") != (
+                    "e2b_control_relay" if plan.connection_mode == "relay" else "direct")
                     and not pre_relay_failure)
                 or not (record.get("redaction") or {}).get("applied")
                 or (status == "completed" and (returncode != 0 or not record.get("turn_logs")))):
@@ -498,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         plan = build_plan(args)
         total = len(plan.models) * len(plan.tasks)
         print(f"Plan: {len(plan.models)} models x {len(plan.tasks)} tasks = {total} jobs")
-        print(f"Concurrency: total={plan.concurrency}, per-model={plan.per_model_concurrency}; relay=on")
+        print(f"Concurrency: total={plan.concurrency}, per-model={plan.per_model_concurrency}; connection={plan.connection_mode}")
         for model in plan.models:
             print(f"  {model['name']}: gateway {'configured' if model['gateway_model_id'] else 'NOT CONFIGURED'}")
         print("Output: " + str(plan.out))
