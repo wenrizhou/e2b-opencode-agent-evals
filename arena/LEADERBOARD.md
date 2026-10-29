@@ -25,6 +25,46 @@ Explicitly skipped/unjudged rows from full archives are counted and excluded.
 The script infers participants from the battles. It does not read or modify
 either model roster, and does not require deployment IDs or API keys.
 
+## Human Annotations
+
+Import the final overall verdicts from an annotation export, aligned to frozen
+pair identities and their original A/B order:
+
+```bash
+.venv/bin/python arena/build_leaderboard.py \
+  --human-annotations data/标注结果-arena多轮轨迹评测1023-20261026143449.json \
+  --human-pairs data/human_eval_78_rejudge_20261028/pairs.jsonl \
+  --out arena/out/human78_leaderboard_20261029/leaderboard
+
+.venv/bin/python arena/export_html.py \
+  --leaderboard arena/out/human78_leaderboard_20261029/leaderboard/leaderboard.json \
+  --battles arena/out/human78_leaderboard_20261029/leaderboard/battles.jsonl \
+  --version human78-20261029 --label 人评暂定榜
+```
+
+This mode reads only `最终结果` overall-winner records, including final
+quality-reviewed verdicts. It rejects duplicate or unmatched annotations,
+unknown labels, changed A/B order, and repeated pair/task identities. Both-good
+and both-bad remain distinct outcomes and both score as ties in the unchanged
+BT engine. Human and machine judgments cannot be mixed in one pool.
+
+The export includes a reusable `battles.jsonl` with `decided_by: human`, source
+file and pair-manifest hashes, the original label, and per-annotation hashes.
+`prompt_sha256` and machine rubric-review status are null. The import-protocol
+hash describes extraction and mapping rules, not the unavailable instructions
+given to human annotators. No model requests or machine postprocessing run.
+
+Human inputs require an explicit `--out` directory to avoid replacing the
+default machine leaderboard. Human boards are provisional. They use one annotation snapshot rather than
+inferring stability history from export row order. Confidence intervals retain
+the existing per-battle sandwich estimator; repeated tasks and trajectories are
+not independent task samples, and no task-cluster correction is applied. Scores
+are relative to this human sample and model pool, so they are not directly
+comparable with scores fitted on a different machine-judged pool.
+
+The standalone HTML retains ranking, confidence intervals and the comparison
+matrix, and omits unavailable machine diagnostics and model-report links.
+
 ## Outputs
 
 - `leaderboard.json`: native `rows_fit` fields, input provenance, listing checks.

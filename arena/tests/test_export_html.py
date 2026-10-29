@@ -85,6 +85,18 @@ class HtmlExportTests(unittest.TestCase):
                     self.data()
                 self.report = original
 
+    def test_regular_participant_keeps_admission_provenance_without_badge_or_report_link(self):
+        original = self.data()
+        self.report["metadata"]["run_policy"] = dict(incremental_model="Beta", mark_as_new=False,
+                                                       generate_report=False)
+        data = self.data()
+        self.assertEqual(data["models"], original["models"])
+        self.assertEqual(data["matrix"], original["matrix"])
+        self.assertEqual(data["metadata"]["run_policy"]["incremental_model"], "Beta")
+        self.assertNotIn('id="model-report-link"', self.exporter.render_html(data))
+        self.report["metadata"]["run_policy"]["generate_report"] = True
+        self.assertIn('id="model-report-link"', self.exporter.render_html(self.data()))
+
     def test_ties_only_are_not_zero_percent_and_missing_pairs_stay_empty(self):
         # Keep the original report/pool validation, then inspect the rate helper.
         self.assertEqual(self.exporter.rates([0, 0, 2, 3]), (0.5, None))

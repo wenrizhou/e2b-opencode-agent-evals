@@ -104,7 +104,8 @@ def admission_spec(directory):
     board = report.read_json(directory / 'leaderboard/leaderboard.json')
     post_path = directory / 'postprocess_spec.json'
     post = report.read_json(post_path)
-    return dict(focus_model=board['metadata']['run_policy']['incremental_model'],
+    policy = board['metadata']['run_policy']
+    return dict(focus_model=policy['incremental_model'], mark_as_new=policy.get('mark_as_new', True),
                 version=directory.name, label=directory.name, new_model_demo=False,
                 tasks=str((post_path.parent / post['tasks']).resolve()),
                 battles=[str(directory / 'battles.jsonl')],
@@ -180,7 +181,8 @@ def prepare_category_report(spec, destination, *, analysis_model, max_chars=1800
         from export_html import attach_dimensions
         attach_dimensions(data, [Path(p) for p in spec['battles']], tasks_path=Path(spec['tasks']),
                           classification_path=Path(classification_path), taxonomy_path=taxonomy_path)
-    policy = f"在新模型参与的有效对战中，按败因逐类选择 {len(cases)} 个不同对战案例；同一对战不复用，允许任务重复。"
+    subject = "新模型" if spec.get('mark_as_new', True) else "本模型"
+    policy = f"在{subject}参与的有效对战中，按败因逐类选择 {len(cases)} 个不同对战案例；同一对战不复用，允许任务重复。"
     policy += '不要求胜负或对手均衡，三个行为指标不参与类别覆盖。案例不用于估计总体问题发生率。'
     for key, title in (('absent_categories', '无有效候选的类别'), ('unmatched_categories', '无法分配独立对战的类别')):
         if selection[key]:

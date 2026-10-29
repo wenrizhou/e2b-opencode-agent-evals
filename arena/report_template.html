@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent 体感模型榜单</title>
+<title>__PAGE_TITLE__</title>
 <style>
 
 :root{
@@ -128,6 +128,7 @@ table.hm.horizontal thead th{height:76px;padding:10px 8px;vertical-align:middle}
 table.hm.horizontal thead th:first-child{width:240px;min-width:240px;padding:10px 12px}
 table.hm.horizontal thead th .rot{writing-mode:horizontal-tb;transform:none;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
 table.hm.horizontal td.cell{min-width:80px}
+table.hm.human-pool tbody th{white-space:normal;overflow-wrap:anywhere;line-height:1.5}
 @media(max-width:1000px){table.hm.horizontal{min-width:1000px}}
 /* 体检 */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px}
@@ -202,7 +203,7 @@ table.hm.horizontal td.cell{min-width:80px}
 <body>
 <main class="wrap">
 <header>
-  <div class="top"><div><h1>Agent 体感模型榜单</h1><div class="sub version" id="version"></div></div><div class="header-actions"><a class="report-link" id="model-report-link" href="report.html">评测报告 <span aria-hidden="true">→</span></a><span id="publication" class="status"></span></div></div>
+  <div class="top"><div><h1>__PAGE_TITLE__</h1><div class="sub version" id="version"></div></div><div class="header-actions">__MODEL_REPORT_LINK__<span id="publication" class="status"></span></div></div>
   <div class="chips" id="summary"></div>
   <div class="context" id="context"></div>
   <div class="note" id="notice"></div>
@@ -223,6 +224,7 @@ table.hm.horizontal td.cell{min-width:80px}
   <div id="pairdetail" class="pairdetail" aria-live="polite"></div>
 </section>
 __DIMENSION_SECTION__
+<!-- __DIAGNOSTICS_START__ -->
 <section aria-labelledby="diagnostics-title">
 <h2 id="diagnostics-title"><span class="idx">__DIAGNOSTICS_SECTION_NUMBER__</span>模型体检</h2>
 <p class="sub">选一个模型，查看客观缺陷、执行行为与裁判理由。<b>首次运行每轮 300 秒</b>；客观缺陷越低越好，条内竖线是参评模型的中位数。<b>600 秒重试单列，不替换主统计。</b></p>
@@ -230,6 +232,7 @@ __DIMENSION_SECTION__
 <div class="diagnostics" id="diagnostics" aria-live="polite"></div>
 <details id="diag-scope"><summary>体检口径、任务范围与批次</summary><div class="note" id="diag-policy"></div></details>
 </section>
+<!-- __DIAGNOSTICS_END__ -->
 <section aria-labelledby="method-title"><h2 id="method-title">统计口径</h2><div id="method" class="note"></div>
   <details><summary>数据来源与实验记录</summary><dl id="provenance" class="provenance"></dl></details>
 </section>
@@ -241,20 +244,21 @@ __DIMENSION_SECTION__
 <script>
 'use strict';
 const D=JSON.parse(document.getElementById('data').textContent), M=D.models, S=D.summary;
+const IS_HUMAN=D.metadata.rating_source==='human';
 const $=id=>document.getElementById(id);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(x,d=2)=>x==null?'NA':Number(x).toFixed(d), pct=x=>x==null?'NA':num(x*100,1)+'%', integer=x=>Number(x).toLocaleString('zh-CN');
 const time=x=>new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' UTC+8';
-const reasons={prompt_not_frozen:'裁判提示词尚未冻结',models_observing:'模型尚未全部达到挂牌条件',wide_confidence_interval:'置信区间宽于挂牌阈值',insufficient_votes:'对战数不足',insufficient_history:'累计历史检查点不足',unstable_rating:'近期评分波动较大',invalid_confidence_interval:'置信区间不可估计',separated_comparisons:'胜负关系完全分离，有限 BT 估计不存在',historical_draft_rubrics:'包含历史草稿 rubric 判定',frozen_prompt_mismatch:'冻结提示词不匹配',judge_config_mismatch:'裁判配置不匹配',criteria_config_mismatch:'评判标准配置不匹配'};
+const reasons={prompt_not_frozen:'裁判提示词尚未冻结',models_observing:'模型尚未全部达到挂牌条件',wide_confidence_interval:'置信区间宽于挂牌阈值',insufficient_votes:'对战数不足',insufficient_history:'累计历史检查点不足',unstable_rating:'近期评分波动较大',invalid_confidence_interval:'置信区间不可估计',separated_comparisons:'胜负关系完全分离，有限 BT 估计不存在',historical_draft_rubrics:'包含历史草稿 rubric 判定',frozen_prompt_mismatch:'冻结提示词不匹配',judge_config_mismatch:'裁判配置不匹配',criteria_config_mismatch:'评判标准配置不匹配',human_annotations_provisional:'人评小样本暂定榜',human_annotation_provisional:'人评小样本暂定榜'};
 const reasonText=xs=>(xs||[]).map(x=>reasons[x]||x).join('；');
 const confidence=num((1-D.metadata.engine_config.significance_level)*100,1).replace(/\.0$/,'')+'%';
-document.title='Agent 体感模型榜单 · '+D.version;
+document.title=(IS_HUMAN?'人评榜单':'Agent 体感模型榜单')+' · '+D.version;
 $('version').textContent=D.version+' · '+D.label;
-$('publication').textContent=D.publication.ready?'挂牌检查通过':'试验榜 · Provisional';
+$('publication').textContent=IS_HUMAN?'小样本 · 暂定':D.publication.ready?'挂牌检查通过':'试验榜 · Provisional';
 $('publication').classList.toggle('ready',D.publication.ready);
 $('summary').innerHTML=[['模型',S.models],['任务',S.tasks],['对战',S.battles],['平局率',pct(S.ties/S.battles)]].map(([k,v])=>`<span class="chip">${k} <b>${typeof v==='number'?integer(v):v}</b></span>`).join('');
-$('context').textContent=`榜单生成于 ${time(D.metadata.generated_at)} · 裁判 ${D.metadata.ruler.judge_model} · 评判标准 ${D.metadata.ruler.criteria_mode}`;
-$('notice').textContent=(D.publication.ready?'挂牌检查已通过。':reasonText(D.publication.reasons)+'。')+'挂牌状态不代表沙箱镜像、harness 和模型运行条件已经完成可比性验证。';
+$('context').textContent=IS_HUMAN?`榜单生成于 ${time(D.metadata.generated_at)} · 人工整体评价 · ${D.metadata.ruler.human_source_field||'最终结果'}`:`榜单生成于 ${time(D.metadata.generated_at)} · 裁判 ${D.metadata.ruler.judge_model} · 评判标准 ${D.metadata.ruler.criteria_mode}`;
+$('notice').textContent=IS_HUMAN?'当前榜单仅使用已有人工整体评价。样本量少、任务及对手覆盖不均，名次为暂定估计；置信区间和可能名次范围反映当前样本下的不确定性。':(D.publication.ready?'挂牌检查已通过。':reasonText(D.publication.reasons)+'。')+'挂牌状态不代表沙箱镜像、harness 和模型运行条件已经完成可比性验证。';
 if((D.metadata.fit_warnings||[]).includes('separated_comparisons')) $('notice').textContent+=' 当前 rating 仅为求解器诊断输出，不代表可信的质量差距。';
 function color(p){if(p==null)return 'var(--panel2)';const stops=[[0,[248,81,73]],[.35,[210,153,34]],[.5,[139,148,158]],[.65,[63,185,80]],[1,[35,134,54]]];let a=stops[0],b=stops.at(-1);for(let i=0;i<stops.length-1;i++){if(p>=stops[i][0]&&p<=stops[i+1][0]){a=stops[i];b=stops[i+1];break;}}const f=(p-a[0])/(b[0]-a[0]||1);return a[1].map((v,i)=>Math.round(v+f*(b[1][i]-v))).join(',');}
 function rates(w){const [a,b,g,d]=w,n=a+b+g+d;return {half:n?(a+(g+d)/2)/n:null,decisive:a+b?a/(a+b):null,total:n,effective:a+b};}
@@ -277,6 +281,7 @@ let selectedPair=null;
 function pairDetail(i,j){const w=D.matrix[i][j];selectedPair=[i,j];const r=rates(w);$('pairdetail').innerHTML=`<strong>${esc(M[i].model)} → ${esc(M[j].model)}</strong><div class="pairfacts"><span>胜 ${w[0]} / 负 ${w[1]}</span><span>双方都好 ${w[2]} / 双方都不好 ${w[3]}</span><span>平局折半 ${pct(r.half)}</span><span>排除平局 ${pct(r.decisive)}</span><span>总场数 ${r.total} · 非平局 ${r.effective}</span><span>rating 差 ${num(M[i].r_i-M[j].r_i)}</span></div>`;}
 function drawMatrix(){
   $('matrix').classList.toggle('horizontal',M.length<=10);
+  $('matrix').classList.toggle('human-pool',IS_HUMAN);
   const metric=$('metric').value,min=+$('minimum').value,count=$('display').value==='count';let pairs=0,low=0;
   $('matrix').innerHTML='<thead><tr><th>行模型 胜 列模型（按名次排序）</th>'+M.map(m=>`<th><span class="rot">${m.rawRank_i}. ${esc(m.model)}</span></th>`).join('')+'</tr></thead><tbody>'+M.map((m,i)=>'<tr><th scope="row">'+m.rawRank_i+'. '+esc(m.model)+'</th>'+M.map((n,j)=>{if(i===j)return '<td class="diag">—</td>';const w=D.matrix[i][j];if(!w)return '<td class="cell na" title="没有对战记录">·</td>';const r=rates(w),p=r[metric],effective=metric==='decisive'?r.effective:r.total,isLow=effective<min;pairs++;if(isLow)low++;const label=count?integer(r.total):(p==null?'NA':num(p*100,0));return `<td style="background-color:${p==null?'var(--panel2)':`rgba(${color(p)},${isLow?0.28:0.9})`}" class="cell${isLow?' thin':''}"><button class="cellbutton" data-i="${i}" data-j="${j}" aria-label="${esc(m.model)} 对 ${esc(n.model)}：${label}">${label}</button></td>`;}).join('')+'</tr>').join('')+'</tbody>';
   $('coverage').innerHTML=`共 ${pairs} 个对，其中 <b>${low}</b> 个场数不足 ${min}（画斜纹）。`;
@@ -292,15 +297,22 @@ function drawMatrix(){
   if(selectedPair)pairDetail(...selectedPair);else {outer:for(let i=0;i<M.length;i++)for(let j=i+1;j<M.length;j++)if(D.matrix[i][j]){pairDetail(i,j);break outer;}}
 }
 $('metric').onchange=drawMatrix;$('minimum').onchange=drawMatrix;$('display').onchange=drawMatrix;
+if(IS_HUMAN)$('minimum').value='0';
 const opp=M.map(m=>m.opponent_rating),gates=D.metadata.engine_config.listing_gates;
 $('method').innerHTML=`<p><b>对战单元与范围。</b>同一任务下两个模型的完整 Agent 轨迹构成一场对战。总榜与矩阵使用经过哈希核对的同一批 ${integer(S.battles)} 场判定，涉及 ${S.tasks} 个不同任务。${esc(D.label)}。</p>
 <p><b>胜率。</b>平局折半 =（胜 + 0.5 × 平）/ 总场数；排除平局 = 胜 /（胜 + 负）。双方都好 ${integer(S.outcomes['A和B都好']||0)} 场、双方都不好 ${integer(S.outcomes['A和B都不好']||0)} 场，均按平局处理；合计 ${pct(S.ties/S.battles)}。没有非平局时，排除平局胜率记为 NA。矩阵阈值按所选口径的有效场数计算，场数显示始终为总对战数；顶部“个对”按有向矩阵格子计数，A 对 B 与 B 对 A 各计一次，不包含对角线和未对战格子；不增加实际对战数。</p>
-<p><b>判定来源。</b>裁判判定 ${integer(S.decided_by.judge||0)} 场；失败分流判定 ${integer(S.decided_by.failure_routing||0)} 场。两类均保留在原榜单的计分池内，运行结束不等于任务完成。</p>
+${IS_HUMAN?`<p><b>判定来源。</b>人工整体评价 ${integer(S.decided_by.human||0)} 场，来自标注结果的“${esc(D.metadata.ruler.human_source_field||'最终结果')}”字段；逐轮标签不作为额外对战计数。计分使用人工结论。</p>`:`<p><b>判定来源。</b>裁判判定 ${integer(S.decided_by.judge||0)} 场；失败分流判定 ${integer(S.decided_by.failure_routing||0)} 场。两类均保留在原榜单的计分池内，运行结束不等于任务完成。</p>`}
 <p><b>评分与不确定性。</b>BT rating、${confidence} sandwich 置信区间与可能名次范围直接沿用输入榜单，没有重新拟合。分数相对于本次参赛池，不是百分制，也不能与文本体感榜直接比较。NA 表示区间不可估计；区间重叠本身不等于正式显著性检验。胜率受对手与任务构成影响；本池平均对手 rating 为 ${num(Math.min(...opp))}–${num(Math.max(...opp))}。</p>
-<p><b>可信度边界。</b>置信区间不包含裁判偏差及任务覆盖不足的全部不确定性；同一任务或轨迹参与多场对战，不代表这些场次都是独立任务样本。当前报告不提供 Agent 裁判与人工一致率结论。</p>`+(gates?`<p><b>挂牌条件。</b>至少 ${gates.min_votes} 场，CI 宽度不超过 ${gates.max_ci_width}，最近三个累计检查点相邻 rating 变化小于 ${gates.max_rating_delta_last3}；还需通过裁判与提示词等发布检查。原榜单状态保留不变。</p>`:'');
-const provenance=[['榜单版本',D.version],['判定口径',D.label],['算法',D.metadata.algorithm||'Bradley-Terry'],['提示词 SHA-256',D.metadata.ruler.prompt_sha256],['规范化对战池 SHA-256',D.metadata.battle_pool_sha256],['榜单文件',D.leaderboard_source?.path||''],['榜单文件 SHA-256',D.leaderboard_source?.sha256||''],...D.inputs.flatMap(s=>[['对战文件',s.path],['文件 SHA-256',s.sha256]]),['拟合警告',reasonText(D.metadata.fit_warnings)||'无'],['发布检查',reasonText(D.publication.reasons)||'通过']];
+<p><b>可信度边界。</b>置信区间不包含${IS_HUMAN?'人工标注':'裁判'}偏差及任务覆盖不足的全部不确定性；同一任务或轨迹参与多场对战，不代表这些场次都是独立任务样本。${IS_HUMAN?'区间沿用逐场估计，未按任务聚类校正。各模型及模型组合的人评场数不均；少量样本变化就可能改变排名。':'当前报告不提供 Agent 裁判与人工一致率结论。'}</p>`+(!IS_HUMAN&&gates?`<p><b>挂牌条件。</b>至少 ${gates.min_votes} 场，CI 宽度不超过 ${gates.max_ci_width}，最近三个累计检查点相邻 rating 变化小于 ${gates.max_rating_delta_last3}；还需通过裁判与提示词等发布检查。原榜单状态保留不变。</p>`:'');
+const annotation=D.metadata.human_annotation||{};
+const judgementProvenance=IS_HUMAN?[
+  ['评价来源','人工整体评价'],['人评字段',D.metadata.ruler.human_source_field||'最终结果'],
+  ['人评文件',annotation.source_file||annotation.path||''],['人评文件 SHA-256',annotation.source_sha256||annotation.sha256||''],
+  ['人评转换协议 SHA-256',D.metadata.ruler.human_protocol_sha256||annotation.protocol_sha256||'']
+]:[['提示词 SHA-256',D.metadata.ruler.prompt_sha256]];
+const provenance=[['榜单版本',D.version],['判定口径',D.label],['算法',D.metadata.algorithm||'Bradley-Terry'],...judgementProvenance,['规范化对战池 SHA-256',D.metadata.battle_pool_sha256],['榜单文件',D.leaderboard_source?.path||''],['榜单文件 SHA-256',D.leaderboard_source?.sha256||''],...D.inputs.flatMap(s=>[['对战文件',s.path],['文件 SHA-256',s.sha256]]),['拟合警告',reasonText(D.metadata.fit_warnings)||'无'],[IS_HUMAN?'榜单状态':'发布检查',IS_HUMAN?'人评小样本暂定榜':reasonText(D.publication.reasons)||'通过']];
 $('provenance').innerHTML=provenance.map(([k,v])=>`<dt>${esc(k)}</dt><dd class="${k.includes('SHA')?'hash':''}">${esc(v)}</dd>`).join('');
-$('provenance').innerHTML+='<dt>各模型挂牌状态</dt>'+M.map(m=>'<dd>'+esc(m.model)+'：'+esc(m.status_i)+' · '+esc(reasonText(m.listing_reasons))+'</dd>').join('');
+$('provenance').innerHTML+=(IS_HUMAN?'<dt>各模型样本状态</dt>':'<dt>各模型挂牌状态</dt>')+M.map(m=>'<dd>'+esc(m.model)+'：'+esc(m.status_i)+' · '+esc(reasonText(m.listing_reasons))+'</dd>').join('');
 $('footer').textContent=`HTML 导出于 ${time(D.exported_at)} · Agent Arena`;
 
 // Model diagnostics: same picker, metric bars, median markers and cards as text Arena.
@@ -429,6 +441,7 @@ function drawDiag(name){
   });
 }
 function initDiagnostics(){
+  if(IS_HUMAN)return;
   if(!H){$('diagnostics').innerHTML='<div class="note">未提供与当前榜单绑定的首次运行统计；体检数据尚未加载。</div>';$('diag-scope').hidden=true;return;}
   $('mpick').innerHTML=M.map(m=>`<button data-model="${esc(m.model)}" aria-pressed="false">${m.rawRank_i}. ${esc(m.model)}</button>`).join('');
   $('mpick').querySelectorAll('button').forEach(b=>b.onclick=()=>drawDiag(b.dataset.model));

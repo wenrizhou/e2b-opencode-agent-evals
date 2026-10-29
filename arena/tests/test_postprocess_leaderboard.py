@@ -37,6 +37,83 @@ class PostprocessTests(unittest.TestCase):
         return dict(id=f'{kind}:{model}:{suffix}',kind=kind,model=model,task_id='t',
                     payload=payload or {},status='pending',evidence={'run_file':'first.trajectory.json'})
 
+    def snapshot_fixture(self, directory, suffix='.trajectory.json'):
+        directory=self.root/directory
+        directory.mkdir(parents=True)
+        run=directory/('t__20261027_120000'+suffix)
+        run.write_text('{}')
+        snapshot=directory/'t__20261027_120000.snapshots'/'turn_002'
+        snapshot.mkdir(parents=True)
+        output=snapshot/'answer.txt'
+        output.write_bytes(b'corrected answer\n')
+        logs=[dict(idx=2,workspace_snapshot=dict(root=str(snapshot.relative_to(self.root)),files=[dict(
+            path='answer.txt',snapshot_path=str(output.relative_to(self.root)),sha256=self.p.digest(output.read_bytes()))]))]
+        return run,output,logs
+
+    def snapshot_evidence(self, run, logs, turn_idx=2):
+        with patch.object(self.p,'ROOT',self.root):
+            return self.p.file_evidence({'turns':[]},self.root/'tasks.jsonl',logs,turn_idx,90000,run_path=run)
+
+    def test_snapshots_support_legacy_and_scheduler_outputs_for_success_and_failure(self):
+        for base in ('sandbox-image/results/batch','arena/out/batch/trajectories/.generation/attempts/A/t/attempt'):
+            for suffix in ('.trajectory.json','.failure.json'):
+                with self.subTest(base=base,suffix=suffix):
+                    run,_,logs=self.snapshot_fixture(base/suffix if isinstance(base,Path) else Path(base)/suffix,suffix)
+                    evidence=self.snapshot_evidence(run,logs)
+                    self.assertEqual(evidence[0]['content'],'corrected answer\n')
+                    self.assertEqual(evidence[0]['kind'],'turn_snapshot')
+
+    def test_snapshot_uses_original_run_when_trajectory_is_a_symlink(self):
+        run,_,logs=self.snapshot_fixture('arena/out/original')
+        collection=self.root/'source137'
+        collection.mkdir()
+        alias=collection/run.name
+        alias.symlink_to(run)
+        self.assertEqual(self.snapshot_evidence(alias,logs),self.snapshot_evidence(run,logs))
+
+    def test_snapshot_rejects_other_run_or_wrong_turn_even_without_files(self):
+        run,_,logs=self.snapshot_fixture('arena/out/original')
+        for root in ('arena/out/other/t__20261027_120000.snapshots/turn_002',
+                     'arena/out/original/t__20261027_120000.snapshots/turn_003'):
+            with self.subTest(root=root):
+                bad=copy.deepcopy(logs)
+                bad[0]['workspace_snapshot'].update(root=root,files=[])
+                with self.assertRaisesRegex(ValueError,'outside selected run'):
+                    self.snapshot_evidence(run,bad)
+
+    def test_snapshot_directory_symlinks_cannot_redirect_evidence(self):
+        for target in ('run','turn'):
+            with self.subTest(target=target):
+                run,output,logs=self.snapshot_fixture('arena/out/'+target)
+                directory=output.parent.parent if target=='run' else output.parent
+                moved=self.root/('other-'+target)
+                directory.rename(moved)
+                directory.symlink_to(moved,target_is_directory=True)
+                with self.assertRaisesRegex(ValueError,'outside selected run'):
+                    self.snapshot_evidence(run,logs)
+
+    def test_snapshot_files_cannot_escape_by_traversal_or_symlink(self):
+        run,output,logs=self.snapshot_fixture('arena/out/original')
+        outside=output.parent.parent/'outside.txt'
+        outside.write_text('other turn')
+        link=output.parent/'link.txt'
+        link.symlink_to(outside)
+        for path in (output.parent/'..'/'outside.txt',link):
+            with self.subTest(path=path):
+                bad=copy.deepcopy(logs)
+                bad[0]['workspace_snapshot']['files'][0]['snapshot_path']=str(path.relative_to(self.root))
+                with self.assertRaisesRegex(ValueError,'escapes selected turn'):
+                    self.snapshot_evidence(run,bad)
+
+    def test_snapshot_hash_is_checked_and_future_snapshots_are_excluded(self):
+        run,output,logs=self.snapshot_fixture('arena/out/original')
+        logs.append(dict(idx=3,workspace_snapshot=dict(root='arena/out/other',files=[])))
+        self.assertEqual(self.snapshot_evidence(run,logs,1),[])
+        self.assertEqual(self.snapshot_evidence(run,logs)[0]['content'],'corrected answer\n')
+        output.write_text('modified after generation')
+        with self.assertRaisesRegex(ValueError,'hash mismatch'):
+            self.snapshot_evidence(run,logs)
+
     def test_v2_prompts_are_metric_specific_and_exclude_loss_reason_rules(self):
         self.assertEqual(set(self.p.PROMPTS), {'steerability', 'bash_recovery', 'tool_hallucination'})
         texts={kind:path.read_text() for kind,path in self.p.PROMPTS.items()}

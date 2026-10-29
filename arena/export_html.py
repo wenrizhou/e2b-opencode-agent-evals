@@ -27,6 +27,11 @@ def build_data(report: dict, paths: list[Path], *, version: str, label: str) -> 
         raise ValueError("unsupported leaderboard schema")
     pool = load_pool(paths)
     meta = report["metadata"]
+    rating_source = meta.get("rating_source", "machine")
+    if (rating_source == "human") != (getattr(pool, "source_kind", "machine") == "human"):
+        raise ValueError("leaderboard rating source does not match battle pool")
+    if rating_source == "human" and meta.get("human_annotation") != pool.human_annotation:
+        raise ValueError("human annotation provenance does not match battle pool")
     digest = hashlib.sha256(json.dumps(pool.records, sort_keys=True).encode()).hexdigest()
     if digest != meta.get("battle_pool_sha256"):
         raise ValueError("battle pool does not match leaderboard; use the exact input pool in original order")
@@ -51,7 +56,8 @@ def build_data(report: dict, paths: list[Path], *, version: str, label: str) -> 
             totals[i][result] += 1
             opponent_sum[i] += rows[j]["r_i"]
     models = []
-    new_model = meta.get("run_policy", {}).get("incremental_model")
+    policy = meta.get("run_policy", {})
+    new_model = policy.get("incremental_model") if policy.get("mark_as_new", True) else None
     for i, row in enumerate(rows):
         if row["N_vote_i"] != sum(totals[i]):
             raise ValueError("leaderboard vote count does not match battle pool")
@@ -63,6 +69,7 @@ def build_data(report: dict, paths: list[Path], *, version: str, label: str) -> 
                        "opponent_rating": opponent_sum[i] / sum(totals[i])})
     outcomes = Counter(r["outcome"] for r in pool.records)
     return dict(schema_version="agent_arena_html.v1", version=version, label=label,
+                rating_source=rating_source,
                 exported_at=datetime.now(timezone.utc).isoformat(), models=models, matrix=matrix,
                 metadata=meta, publication=report["publication"],
                 summary=dict(battles=len(pool.records), tasks=meta["task_count"], models=len(models),
@@ -115,7 +122,21 @@ def render_html(data: dict) -> str:
     embedded = json.dumps(data, ensure_ascii=False, allow_nan=False).replace("&", "\\u0026").replace(
         "<", "\\u003c").replace(">", "\\u003e").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     template = Path(__file__).with_name("report_template.html").read_text(encoding="utf-8")
-    return (template.replace("__DIMENSION_SECTION__", dimension_section(data, numbered=True))
+    human = data["metadata"].get("rating_source") == "human"
+    diagnostics_start, diagnostics_end = "<!-- __DIAGNOSTICS_START__ -->", "<!-- __DIAGNOSTICS_END__ -->"
+    if human:
+        before, remainder = template.split(diagnostics_start, 1)
+        _, after = remainder.split(diagnostics_end, 1)
+        template = before + after
+    else:
+        template = template.replace(diagnostics_start, "").replace(diagnostics_end, "")
+    report_link = ('<a class="report-link" id="model-report-link" href="report.html">'
+                   '评测报告 <span aria-hidden="true">→</span></a>')
+    if human or not data["metadata"].get("run_policy", {}).get("generate_report", True):
+        report_link = ""
+    return (template.replace("__DIMENSION_SECTION__", "" if human else dimension_section(data, numbered=True))
+            .replace("__PAGE_TITLE__", "人评榜单" if human else "Agent 体感模型榜单")
+            .replace("__MODEL_REPORT_LINK__", report_link)
             .replace("__DIAGNOSTICS_SECTION_NUMBER__", "6" if data.get("dimensions") else "3")
             .replace("__REPORT_DATA__", embedded))
 
@@ -148,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
         label = args.label or {"retry_replaces_old": "重判替换旧判定",
                                "original_plus_new": "保留旧判定，补入新结果"}.get(pool_dir.name, pool_dir.name)
         data = build_data(report, args.battles, version=version, label=label)
+        if data["rating_source"] == "human" and (args.diagnostics or args.behavior_metrics or args.classification_tasks):
+            raise ValueError("human leaderboard exports include only the leaderboard and battle matrix")
         data["leaderboard_source"] = dict(path=str(args.leaderboard.resolve()),
                                           sha256=hashlib.sha256(args.leaderboard.read_bytes()).hexdigest())
         if args.diagnostics:

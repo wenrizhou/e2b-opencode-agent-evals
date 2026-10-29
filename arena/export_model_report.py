@@ -208,7 +208,7 @@ def build_model_report(spec_path, *, automatic=False, focus_model=None, case_lim
     opponents = []
     focus_row = next(m for m in data["models"] if m["model"] == focus)
     for model in data["models"]:
-        model["is_new"] = model["model"] == focus
+        model["is_new"] = model["model"] == focus and spec.get("mark_as_new", True)
         if model["model"] == focus:
             continue
         paired = [b for b in focus_battles if model["model"] in (b["model_a"], b["model_b"])]

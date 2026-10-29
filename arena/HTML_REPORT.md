@@ -36,6 +36,12 @@ identifies the model admitted in that version. Its name is followed by a purple
 `新` badge in the leaderboard table. The exporter derives this display marker
 without changing model identifiers, ratings or sorting. Re-exporting the same
 leaderboard preserves it; older boards without admission metadata have no badge.
+Set `mark_as_new: false` in the admission spec to display an ordinary participant.
+The exporter honors `metadata.run_policy.mark_as_new` while retaining
+`incremental_model` as admission provenance. The model still contributes to all
+ratings, matrix cells, diagnostics, behavior metrics and dimension analyses.
+Set `generate_report: false` to finish admission without a standalone model
+report; the leaderboard then omits the report link, including on later exports.
 The model-diagnostics picker initially selects this newly admitted model;
 manual model switching remains available. Older boards keep their existing default.
 Incremental boards do not require the historical rebuild's `battle_audit` field;

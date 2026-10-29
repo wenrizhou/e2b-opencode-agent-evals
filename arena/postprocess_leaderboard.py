@@ -501,7 +501,7 @@ def execute_jobs(jobs, out, *, signature, judge=None, workers=1, limit=None, jud
         return results
 
 
-def file_evidence(task, task_path, logs, turn_idx, max_chars):
+def file_evidence(task, task_path, logs, turn_idx, max_chars, *, run_path):
     """Only attachments and snapshots at/before the target turn, never final artifacts."""
     import render_trajectory as RT
     files=[]
@@ -515,11 +515,19 @@ def file_evidence(task, task_path, logs, turn_idx, max_chars):
             files.append((item['path'],path,item.get('sha256'),'task_attachment'))
     previous=[log for log in logs if log['idx']<=turn_idx and log.get('workspace_snapshot')]
     if previous:
-        for item in previous[-1]['workspace_snapshot'].get('files',[]):
+        snapshot_log=previous[-1]
+        run_path=Path(run_path).resolve()
+        run_name=re.sub(r'\.(trajectory|failure)\.json$', '', run_path.name)
+        if run_name==run_path.name:
+            raise ValueError('selected run filename must end in .trajectory.json or .failure.json')
+        expected_root=run_path.with_name(run_name+'.snapshots')/f"turn_{snapshot_log['idx']:03d}"
+        snap_root=(ROOT/snapshot_log['workspace_snapshot']['root']).resolve()
+        if snap_root!=expected_root:
+            raise ValueError('snapshot outside selected run snapshot directory')
+        for item in snapshot_log['workspace_snapshot'].get('files',[]):
             path=(ROOT/item['snapshot_path']).resolve()
-            snap_root=(ROOT/previous[-1]['workspace_snapshot']['root']).resolve()
-            if not path.is_relative_to(snap_root) or not snap_root.is_relative_to(ROOT/'sandbox-image/results'):
-                raise ValueError('snapshot outside recorded results directory')
+            if not path.is_relative_to(snap_root):
+                raise ValueError('snapshot file escapes selected turn snapshot directory')
             files.append((item['path'],path,item.get('sha256'),'turn_snapshot'))
     evidence=[]
     for name,path,expected,kind in files:
@@ -654,7 +662,7 @@ def build_plan(spec_path, *, leaderboard=None, battles=None, kinds=None):
                         else:
                             result={'outcome':'unassessable','reason':'target turn has no complete response/snapshot capture'}
                     else:
-                        context['files']=file_evidence(task,task_path,logs,idx,max_chars)
+                        context['files']=file_evidence(task,task_path,logs,idx,max_chars,run_path=path)
                     add('steerability',model,tid,context,dict(evidence,turn_idx=idx,event_id=label['event_id']),result,str(idx))
             # Behavior judges receive metric-specific compact evidence rather than the full trace.
             if 'bash_recovery' in selected_kinds:

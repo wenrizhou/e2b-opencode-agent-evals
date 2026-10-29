@@ -37,11 +37,12 @@ const D=JSON.parse(document.getElementById('data').textContent), F=D.focus, M=D.
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(x,n=1)=>x==null?'NA':Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n}),pct=x=>x==null?'NA':num(x*100)+'%',ratio=(a,b)=>b?`${a}/${b} · ${pct(a/b)}`:`${a}/${b} · NA`,sign=x=>(x>0?'+':'')+num(x);
 const OC={win:'本模型胜',loss:'本模型负',both_good:'双方都好',both_bad:'双方都不好'},SRC={judge:'LLM 裁判',failure_routing:'程序分流'},behavior=D.behavior_metrics.models,diag=D.diagnostics.models;
-const badge='<span class="badge">新模型</span>',tag=k=>`<span class="outcome ${k}">${OC[k]}</span>`,modelLabel=m=>`<span class="model">${esc(m)}${m===N?' '+badge:''}</span>`;
+const badge=F.is_new?'<span class="badge">新模型</span>':'',tag=k=>`<span class="outcome ${k}">${OC[k]}</span>`,modelLabel=m=>`<span class="model">${esc(m)}${m===N&&badge?' '+badge:''}</span>`;
 const formatTime=s=>new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
 document.title=N+' Agent 体感分析报告';$('title').textContent=N;$('eyebrow').textContent=`模型专题 / ${M.length} 模型 · ${D.summary.tasks} 题 · ${D.summary.battles.toLocaleString()} 场主榜对战`;
-$('scope').textContent=`${D.label}。本报告聚焦 ${N}，与其余 ${M.length-1} 个模型对比；评分和行为判定均复用已有结果。${D.new_model_demo?'新模型标签为本次演示标记。':''}`;
+$('scope').textContent=`${D.label}。本报告聚焦 ${N}，与其余 ${M.length-1} 个模型对比；评分和行为判定均复用已有结果。${F.is_new&&D.new_model_demo?'新模型标签为本次演示标记。':''}`;
 $('new-label').textContent=D.new_model_demo?'新模型 · 演示接入':'新模型';
+if(!F.is_new)$('new-label').remove();
 $('case-meta').textContent=`${D.cases.length} 题 · ${D.analysis_generation?.mode==='llm_evidence_analysis'?'LLM 证据分析':'人工选题与助手解读'}`;
 $('conclusions').innerHTML=D.editorial.conclusions.map(c=>`<li><strong>${esc(c.title)}</strong>${esc(c.body)} <a href="#${esc(c.source)}">依据</a></li>`).join('');
 if(D.editorial.dimension_summary){$('dimension-summary').textContent=D.editorial.dimension_summary;$('dimension-summary').hidden=false}
