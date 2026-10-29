@@ -35,6 +35,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import tarfile
 import tempfile
@@ -46,8 +47,11 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
 
 from create_eval_sandbox import DEFAULT_PATH, ROOT, create_sandbox, run
-from e2b_model_relay import relay_enabled, start_model_relay_from_env
-from opencode_runtime_config import selected_model_id, sync_runtime_opencode_config
+from e2b_model_relay import relay_enabled, require_request_params, start_model_relay_from_env
+from opencode_runtime_config import (
+    configured_extra_body, selected_model_id, sync_runtime_opencode_config,
+    validate_opencode_version,
+)
 
 try:
     from dotenv import load_dotenv
@@ -436,7 +440,7 @@ def write_workspace(
     files: List[Dict[str, Any]],
     source_dir: Path,
 ) -> None:
-    run(sbx, f"mkdir -p {workdir} && rm -rf {workdir}/* {workdir}/.[!.]* 2>/dev/null; true")
+    run(sbx, f"mkdir -p {shlex.quote(workdir)}")
     write_workspace_files(sbx, workdir, files, source_dir)
 
 
@@ -939,13 +943,21 @@ def run_one_task(
     }
     artifacts_captured = False
     model_relay = None
+    extra_body: Dict[str, Any] = {}
+    strict_params = False
+    opencode_version = "1.18.16"
 
     logger.log(f"==== {task_id} | turns={len(task['turns'])} ====")
     logger.log(f"RUN_LOG={log_path}")
     logger.log(f"model={model_id} workdir={workdir} turn_wait_s={turn_wait_s}")
     try:
         stage = "load_llm_config"
+        extra_body = configured_extra_body()
+        strict_params = require_request_params()
+        if strict_params and (not relay_enabled() or not extra_body):
+            raise ValueError("strict request parameters require relay mode and explicit extra_body")
         envs = llm_envs()
+        logger.block("MODEL_EXTRA_BODY", extra_body)
         stage = "create_sandbox"
         sbx = create_sandbox()
         logger.log(f"sandbox_id={getattr(sbx, 'sandbox_id', None)}")
@@ -959,7 +971,11 @@ def run_one_task(
         stage = "sync_opencode_config"
         config = ROOT / "opencode.json"
         if config.exists():
-            sync_runtime_opencode_config(sbx, config, model_id)
+            sync_runtime_opencode_config(sbx, config, model_id, extra_body=extra_body)
+        if extra_body:
+            version = run(sbx, "opencode --version", timeout=30, check=True)
+            opencode_version = (version.stdout or "").strip()
+            validate_opencode_version(opencode_version, extra_body)
 
         stage = "write_workspace"
         task_workspace_files = task.get("workspace_files") or []
@@ -1098,6 +1114,14 @@ def run_one_task(
         logger.block("WORKSPACE_DIFF", workspace_diff)
         logger.log(f"ARTIFACT_DIR={artifact_dir}")
 
+        if model_relay is not None:
+            stage = "validate_model_request_audit"
+            if extra_body or strict_params:
+                model_relay.wait_until_idle()
+            audit = model_relay.request_audit()
+            if strict_params and (audit["rejected_requests"] or not audit["checked_requests"]):
+                raise RuntimeError("model request parameter verification failed")
+
         stage = "write_trajectory"
         trajectory = {
             "schema_version": "sandbox_trajectory.v1",
@@ -1107,14 +1131,16 @@ def run_one_task(
             "sandbox": {
                 "image": os.getenv("EVAL_IMAGE"),
                 "sandbox_id": getattr(sbx, "sandbox_id", None),
-                "opencode_version": "1.18.16",
+                "opencode_version": opencode_version,
             },
-            "model": {"provider_id": "openai", "model_id": model_id},
+            "model": {"provider_id": "openai", "model_id": model_id,
+                      "extra_body": extra_body, "request_params_required": strict_params},
             "model_transport": (
                 {
                     "type": "e2b_control_relay",
                     "upstream_base_url": os.getenv("EVAL_LLM_BASE_URL"),
                     "request_count": model_relay.request_count,
+                    "request_audit": model_relay.request_audit(),
                 }
                 if model_relay is not None
                 else {"type": "direct"}
@@ -1219,15 +1245,17 @@ def run_one_task(
             "sandbox": {
                 "image": os.getenv("EVAL_IMAGE"),
                 "sandbox_id": getattr(sbx, "sandbox_id", None) if sbx else None,
-                "opencode_version": "1.18.16",
+                "opencode_version": opencode_version,
             },
-            "model": {"provider_id": "openai", "model_id": model_id},
+            "model": {"provider_id": "openai", "model_id": model_id,
+                      "extra_body": extra_body, "request_params_required": strict_params},
             "model_transport": (
                 {
                     "type": "e2b_control_relay",
                     "upstream_base_url": os.getenv("EVAL_LLM_BASE_URL"),
                     "request_count": model_relay.request_count,
                     "last_error": model_relay.last_error,
+                    "request_audit": model_relay.request_audit(),
                 }
                 if model_relay is not None
                 else {"type": "direct"}

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import base64
+import copy
+import hashlib
 import json
 import os
 import threading
@@ -14,11 +16,17 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from opencode_runtime_config import configured_extra_body, normalize_extra_body, selected_model_id
+
 
 DEFAULT_SPOOL_DIR = "/tmp/e2b-model-relay"
 SANDBOX_SERVER_PATH = "/tmp/sandbox_model_relay_server.py"
 SANDBOX_PID_PATH = "/tmp/e2b-model-relay.pid"
 SANDBOX_LOG_PATH = "/tmp/e2b-model-relay.log"
+
+
+class RequestParameterError(ValueError):
+    """An inference request must not cross the configured model boundary."""
 
 
 def relay_enabled(environ: Mapping[str, str] | None = None) -> bool:
@@ -29,6 +37,75 @@ def relay_enabled(environ: Mapping[str, str] | None = None) -> bool:
         "yes",
         "on",
     }
+
+
+def require_request_params(environ: Mapping[str, str] | None = None) -> bool:
+    values = os.environ if environ is None else environ
+    value = values.get("EVAL_LLM_REQUIRE_REQUEST_PARAMS", "0").strip().lower()
+    if value not in {"0", "1", "false", "true"}:
+        raise ValueError("EVAL_LLM_REQUIRE_REQUEST_PARAMS must be a boolean flag")
+    return value in {"1", "true"}
+
+
+def response_evidence(body: bytes, content_type: str) -> dict[str, Any]:
+    """Summarize observable reasoning without retaining model text or credentials."""
+    evidence: dict[str, Any] = {"usage": [], "reasoning_fields": {},
+                                "finish_reasons": [], "sse_done": False,
+                                "parse_errors": 0, "content_think_tag": False}
+    text = body.decode("utf-8", errors="replace")
+    events = []
+    if "text/event-stream" in content_type:
+        for line in text.splitlines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                evidence["sse_done"] = True
+                continue
+            try:
+                events.append(json.loads(data))
+            except ValueError:
+                evidence["parse_errors"] += 1
+    else:
+        try:
+            events.append(json.loads(text))
+        except ValueError:
+            evidence["parse_errors"] += 1
+    content_tail = ""
+    for event in events:
+        if not isinstance(event, dict):
+            evidence["parse_errors"] += 1
+            continue
+        if isinstance(event.get("usage"), dict):
+            # Keep token counts only; arbitrary upstream extension fields may contain text.
+            usage = event["usage"]
+            evidence["usage"].append({key: usage[key] for key in (
+                "prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens",
+            ) if type(usage.get(key)) in (int, float)})
+            details = usage.get("completion_tokens_details")
+            if isinstance(details, dict) and type(details.get("reasoning_tokens")) is int:
+                evidence["usage"][-1]["completion_tokens_details"] = {
+                    "reasoning_tokens": details["reasoning_tokens"]}
+        for choice in event.get("choices") or []:
+            if not isinstance(choice, dict):
+                continue
+            if isinstance(choice.get("finish_reason"), str):
+                evidence["finish_reasons"].append(choice["finish_reason"])
+            delta = choice.get("delta") or choice.get("message") or {}
+            if not isinstance(delta, dict):
+                continue
+            for name in ("reasoning_content", "reasoning", "reasoning_details"):
+                value = delta.get(name)
+                state = ("missing" if name not in delta else "null" if value is None
+                         else "empty" if value in ("", [], {}) else "nonempty")
+                counts = evidence["reasoning_fields"].setdefault(name, {})
+                counts[state] = counts.get(state, 0) + 1
+            content = delta.get("content")
+            if isinstance(content, str):
+                joined = content_tail + content.lower()
+                evidence["content_think_tag"] |= "<think>" in joined or "</think>" in joined
+                content_tail = joined[-16:]
+    return evidence
 
 
 def upstream_url(base_url: str, request_path: str) -> str:
@@ -70,6 +147,9 @@ class E2BModelRelay:
         upstream_timeout: float = 1800,
         poll_interval: float = 0.5,
         log: Callable[[str], None] | None = None,
+        extra_body: dict[str, Any] | None = None,
+        require_params: bool = False,
+        model_id: str | None = None,
     ) -> None:
         if not upstream_base_url:
             raise ValueError("model relay requires an upstream base URL")
@@ -88,6 +168,44 @@ class E2BModelRelay:
         self.processed: set[str] = set()
         self.last_error: str | None = None
         self.request_count = 0
+        self.extra_body = normalize_extra_body(extra_body if extra_body is not None else {})
+        self.require_params = require_params
+        self.model_id = model_id
+        if require_params and (not self.extra_body or not model_id):
+            raise ValueError("strict model relay requires explicit request parameters and model ID")
+        self.audit_lock = threading.Lock()
+        self.audit_requests: list[dict[str, Any]] = []
+
+    def request_audit(self) -> dict[str, Any]:
+        with self.audit_lock:
+            entries = copy.deepcopy(self.audit_requests)
+        posts = [entry for entry in entries if entry["method"] == "POST"]
+        return {"strict": self.require_params, "expected_extra_body": copy.deepcopy(self.extra_body),
+                "checked_requests": len(posts),
+                "forwarded_requests": sum(bool(entry["forwarded"]) for entry in posts),
+                "rejected_requests": sum(bool(entry.get("rejected")) for entry in posts),
+                "requests": entries}
+
+    def wait_until_idle(self, timeout: float = 30) -> None:
+        deadline = time.monotonic() + timeout
+        idle_since = None
+        while time.monotonic() < deadline:
+            with self.audit_lock:
+                pending = any(not entry.get("complete") for entry in self.audit_requests)
+            queued = any(entry_path(entry).endswith(".request.json")
+                         for entry in self.sandbox.files.list(self.spool_dir, depth=1))
+            if not pending and not queued:
+                idle_since = idle_since or time.monotonic()
+                if time.monotonic() - idle_since >= max(1, self.poll_interval * 2):
+                    return
+            else:
+                idle_since = None
+            self.stop_event.wait(0.1)
+        raise RuntimeError("model relay still has an unfinished inference request")
+
+    def update_audit(self, event: dict[str, Any], **values: Any) -> None:
+        with self.audit_lock:
+            event.update(values)
 
     @property
     def local_base_url(self) -> str:
@@ -214,7 +332,7 @@ class E2BModelRelay:
                 }
             ).encode("utf-8")
             response = {
-                "status": 502,
+                "status": 400 if isinstance(exc, RequestParameterError) else 502,
                 "headers": {"Content-Type": "application/json"},
                 "body_base64": base64.b64encode(body).decode("ascii"),
             }
@@ -238,8 +356,48 @@ class E2BModelRelay:
         method = str(envelope.get("method") or "POST").upper()
         if method not in {"GET", "POST"}:
             raise ValueError(f"unsupported relay method: {method}")
-        url = upstream_url(self.upstream_base_url, str(envelope.get("path") or "/"))
+        request_path = str(envelope.get("path") or "/")
+        url = upstream_url(self.upstream_base_url, request_path)
         body = base64.b64decode(envelope.get("body_base64") or "")
+        event: dict[str, Any] = {"sequence": 0, "method": method,
+                                 "path": urllib.parse.urlsplit(request_path).path,
+                                 "incoming_sha256": hashlib.sha256(body).hexdigest(),
+                                 "incoming_bytes": len(body), "parameter_match": None,
+                                 "forwarded": False, "rejected": False, "complete": False}
+        with self.audit_lock:
+            event["sequence"] = len(self.audit_requests) + 1
+            self.audit_requests.append(event)
+        if method == "POST":
+            try:
+                payload = json.loads(body)
+                expected = self.extra_body.get("chat_template_kwargs", {})
+                actual = payload.get("chat_template_kwargs") if isinstance(payload, dict) else None
+                matched = (isinstance(actual, dict) and all(
+                    type(actual.get(key)) is type(value) and actual.get(key) == value
+                    for key, value in expected.items())) if expected else None
+                if isinstance(actual, dict) and type(actual.get("enable_thinking")) is bool:
+                    self.update_audit(event, observed_extra_body={
+                        "chat_template_kwargs": {"enable_thinking": actual["enable_thinking"]}})
+                if isinstance(payload, dict) and isinstance(payload.get("model"), str):
+                    messages = payload.get("messages") or []
+                    self.update_audit(event, model=payload["model"],
+                        user_messages=sum(isinstance(m, dict) and m.get("role") == "user" for m in messages),
+                        tool_results=sum(isinstance(m, dict) and m.get("role") == "tool" for m in messages),
+                        assistant_tool_calls=sum(isinstance(m, dict) and bool(m.get("tool_calls")) for m in messages),
+                        tool_definitions=len(payload.get("tools") or []))
+                self.update_audit(event, parameter_match=matched)
+            except (ValueError, TypeError):
+                self.update_audit(event, parameter_match=False)
+            if self.require_params and (
+                event["path"] not in {"/v1/chat/completions", "/chat/completions"}
+                or event["parameter_match"] is not True
+                or event.get("model") != self.model_id
+            ):
+                self.update_audit(event, rejected=True, status=400, complete=True)
+                raise RequestParameterError("model request parameters or endpoint do not match the experiment")
+        elif self.require_params and event["path"] not in {"/v1/models", "/models"}:
+            self.update_audit(event, rejected=True, status=400, complete=True)
+            raise RequestParameterError("unsupported endpoint in strict model relay")
         headers = {
             "Authorization": f"Bearer {self.upstream_api_key}",
             "Content-Type": "application/json",
@@ -253,6 +411,9 @@ class E2BModelRelay:
             headers=headers,
             method=method,
         )
+        # Validate the body first, then forward the original bytes without injecting fields.
+        self.update_audit(event, forwarded_sha256=hashlib.sha256(body).hexdigest(),
+                          forwarded_bytes=len(body), forwarded=True)
         # beijing-router must bypass the Cybertron whitelist proxy.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
@@ -264,6 +425,18 @@ class E2BModelRelay:
             response_body = exc.read()
             status = exc.code
             response_headers = safe_response_headers(exc.headers)
+        except Exception as exc:
+            self.update_audit(event, transport_error=type(exc).__name__, complete=True)
+            raise
+        response_summary = None
+        if method == "POST":
+            content_type = next((value for key, value in response_headers.items()
+                                 if key.lower() == "content-type"), "")
+            try:
+                response_summary = response_evidence(response_body, content_type)
+            except Exception as exc:
+                response_summary = {"parse_errors": 1, "evidence_error": type(exc).__name__, "usage": []}
+        self.update_audit(event, status=status, response=response_summary, complete=True)
         return {
             "status": status,
             "headers": response_headers,
@@ -286,4 +459,7 @@ def start_model_relay_from_env(
         ),
         poll_interval=float(os.environ.get("E2B_MODEL_RELAY_POLL_INTERVAL", "0.5")),
         log=log,
+        extra_body=configured_extra_body(),
+        require_params=require_request_params(),
+        model_id=selected_model_id(),
     ).start()

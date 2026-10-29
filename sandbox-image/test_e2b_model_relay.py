@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import tempfile
 import threading
@@ -12,7 +13,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from e2b_model_relay import E2BModelRelay, upstream_url
+from e2b_model_relay import E2BModelRelay, RequestParameterError, response_evidence, upstream_url
 from sandbox_model_relay_server import RelayHTTPServer
 
 
@@ -41,7 +42,8 @@ class UpstreamHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         length = int(self.headers.get("Content-Length", "0"))
-        self.server.last_request = json.loads(self.rfile.read(length))
+        self.server.last_body = self.rfile.read(length)
+        self.server.last_request = json.loads(self.server.last_body)
         self.server.last_authorization = self.headers.get("Authorization")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -131,7 +133,8 @@ class E2BModelRelayTest(unittest.TestCase):
             method="POST",
         )
 
-        with urllib.request.urlopen(request, timeout=15) as response:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=15) as response:
             actual = response.read()
             content_type = response.headers.get("Content-Type")
 
@@ -139,12 +142,14 @@ class E2BModelRelayTest(unittest.TestCase):
         self.assertEqual(content_type, "text/event-stream")
         self.assertTrue(self.upstream.last_request["stream"])
         self.assertEqual(self.upstream.last_authorization, "Bearer upstream-secret")
+        self.assertEqual(self.upstream.last_body, body)
         self.assertEqual(self.relay.request_count, 1)
         self.assertEqual(list(self.spool.iterdir()), [])
 
     def test_models_get_is_forwarded(self):
         url = f"http://127.0.0.1:{self.sandbox_server.server_port}/v1/models"
-        with urllib.request.urlopen(url, timeout=15) as response:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url, timeout=15) as response:
             payload = json.loads(response.read())
 
         self.assertEqual(payload, {"object": "list", "data": []})
@@ -155,6 +160,91 @@ class E2BModelRelayTest(unittest.TestCase):
             upstream_url("https://router.example/v1", "/v1/chat/completions?x=1"),
             "https://router.example/v1/chat/completions?x=1",
         )
+
+    def strict_relay(self):
+        return E2BModelRelay(
+            self.relay.sandbox, self.relay.upstream_base_url, "upstream-secret",
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+            require_params=True, model_id="candidate", log=lambda _: None,
+        )
+
+    def test_strict_forwarding_preserves_original_bytes_and_audits_tool_continuation(self):
+        relay = self.strict_relay()
+        body = b'{ "model":"candidate", "chat_template_kwargs":{"enable_thinking":false}, "messages":[{"role":"user","content":"hi"},{"role":"tool","content":"done"}], "stream":true }'
+        response = relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                                  "body_base64": base64.b64encode(body).decode()})
+        self.assertEqual(response["status"], 200)
+        self.assertEqual(self.upstream.last_body, body)
+        audit = relay.request_audit()
+        self.assertEqual(audit["checked_requests"], 1)
+        self.assertEqual(audit["forwarded_requests"], 1)
+        self.assertEqual(audit["rejected_requests"], 0)
+        request = audit["requests"][0]
+        self.assertTrue(request["parameter_match"])
+        self.assertIs(request["observed_extra_body"]["chat_template_kwargs"]["enable_thinking"], False)
+        self.assertEqual(request["incoming_sha256"], request["forwarded_sha256"])
+        self.assertEqual(request["tool_results"], 1)
+        self.assertTrue(request["response"]["sse_done"])
+        self.assertNotIn("upstream-secret", json.dumps(audit))
+
+    def test_strict_mismatch_never_reaches_upstream(self):
+        cases = [
+            {"model": "candidate"},
+            {"model": "candidate", "chat_template_kwargs": {"enable_thinking": True}},
+            {"model": "candidate", "chat_template_kwargs": {"enable_thinking": 0}},
+            {"model": "candidate", "chat_template_kwargs": {"enable_thinking": "false"}},
+            {"model": "other", "chat_template_kwargs": {"enable_thinking": False}},
+        ]
+        for payload in cases:
+            with self.subTest(payload=payload):
+                relay = self.strict_relay()
+                with self.assertRaises(RequestParameterError):
+                    relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                                   "body_base64": base64.b64encode(json.dumps(payload).encode()).decode()})
+                self.assertFalse(hasattr(self.upstream, "last_body"))
+                audit = relay.request_audit()
+                self.assertEqual(audit["forwarded_requests"], 0)
+                self.assertEqual(audit["rejected_requests"], 1)
+
+    def test_strict_unknown_endpoint_and_invalid_json_are_blocked(self):
+        for path, body in (("/v1/responses", b'{}'), ("/v1/chat/completions", b'not json')):
+            with self.subTest(path=path):
+                with self.assertRaises(RequestParameterError):
+                    self.strict_relay().forward({"method": "POST", "path": path,
+                                                "body_base64": base64.b64encode(body).decode()})
+        self.assertFalse(hasattr(self.upstream, "last_body"))
+
+    def test_strict_error_response_is_400_without_forwarding(self):
+        self.relay.extra_body = {"chat_template_kwargs": {"enable_thinking": False}}
+        self.relay.require_params = True
+        self.relay.model_id = "candidate"
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.sandbox_server.server_port}/v1/chat/completions",
+            data=b'{"model":"candidate"}', method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            opener.open(request, timeout=15)
+        self.assertEqual(raised.exception.code, 400)
+        self.assertFalse(hasattr(self.upstream, "last_body"))
+        self.assertEqual(self.relay.request_audit()["rejected_requests"], 1)
+
+    def test_no_configuration_does_not_inject_thinking(self):
+        body = b'{"model":"candidate","messages":[]}'
+        self.relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                            "body_base64": base64.b64encode(body).decode()})
+        self.assertEqual(self.upstream.last_body, body)
+        self.assertNotIn("chat_template_kwargs", self.upstream.last_request)
+
+    def test_response_evidence_distinguishes_absent_usage_and_split_think_tag(self):
+        raw = ('data: {"choices":[{"delta":{"content":"<thi","reasoning_content":null}}]}\n\n'
+               'data: {"choices":[{"delta":{"content":"nk>abc"},"finish_reason":"stop"}]}\n\n'
+               'data: [DONE]\n\n').encode()
+        result = response_evidence(raw, "text/event-stream")
+        self.assertEqual(result["usage"], [])
+        self.assertTrue(result["content_think_tag"])
+        self.assertEqual(result["reasoning_fields"]["reasoning_content"], {"null": 1, "missing": 1})
 
 
 if __name__ == "__main__":

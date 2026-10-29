@@ -24,8 +24,15 @@ from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from e2b import Sandbox
-from e2b_model_relay import relay_enabled, start_model_relay_from_env
-from opencode_runtime_config import selected_model_id, sync_runtime_opencode_config
+from e2b_model_relay import relay_enabled, require_request_params, start_model_relay_from_env
+from opencode_runtime_config import (
+    VERIFIED_OPENCODE_VERSION,
+    configured_extra_body,
+    normalize_extra_body,
+    selected_model_id,
+    sync_runtime_opencode_config,
+    validate_opencode_version,
+)
 
 ROOT = Path(__file__).resolve().parent
 # 优先读本目录 .env；其次复用仓库根目录 .env（不覆盖已有值）
@@ -51,7 +58,12 @@ ALLOW_INTERNET = os.getenv("ALLOW_INTERNET", "0") == "1"
 
 def create_sandbox():
     """创建沙箱。资源给 2C4G——1C1G 跑不动 opencode + 本地服务。"""
+    extra_body = configured_extra_body()
     relay_mode = relay_enabled()
+    if require_request_params() and (not relay_mode or not extra_body):
+        raise ValueError("Strict request parameter validation requires relay mode and nonempty extra_body")
+    if extra_body and os.getenv("EVAL_OPENCODE_MODEL", f"openai/{selected_model_id()}") != f"openai/{selected_model_id()}":
+        raise ValueError("Thinking configuration conflicts with EVAL_OPENCODE_MODEL")
     relay_port = int(os.getenv("E2B_MODEL_RELAY_PORT", "18080"))
     sandbox_llm_base_url = (
         f"http://127.0.0.1:{relay_port}/v1"
@@ -90,6 +102,8 @@ def create_sandbox():
             "EVAL_OPENCODE_SERVE": os.getenv("EVAL_OPENCODE_SERVE", "0"),
             "EVAL_LLM_BASE_URL": sandbox_llm_base_url,
             "EVAL_LLM_API_KEY": sandbox_llm_api_key,
+            "EVAL_LLM_EXTRA_BODY": json.dumps(extra_body, separators=(",", ":")),
+            "EVAL_LLM_REQUIRE_REQUEST_PARAMS": "1" if require_request_params() else "0",
         },
     )
     if DOMAIN:
@@ -137,8 +151,9 @@ def run(sbx, cmd, envs=None, timeout=300, check=False):
         return _R()
 
 
-def probe_model_gateway(sbx, base, model, llm_envs):
+def probe_model_gateway(sbx, base, model, llm_envs, extra_body=None):
     """Check sandbox-side DNS and chat connectivity without hiding curl errors."""
+    extra = configured_extra_body() if extra_body is None else normalize_extra_body(extra_body)
     hostname = urlparse(base).hostname
     if hostname:
         quoted_hostname = shlex.quote(hostname)
@@ -170,6 +185,7 @@ def probe_model_gateway(sbx, base, model, llm_envs):
                 "messages": [{"role": "user", "content": "ping"}],
                 "stream": False,
                 "max_tokens": 8,
+                **extra,
             },
             ensure_ascii=False,
         ),
@@ -225,6 +241,11 @@ def probe_model_gateway(sbx, base, model, llm_envs):
 
 def smoke(sbx):
     """四级冒烟：环境 → harness → 网络隔离 → agent 工具调用。"""
+    extra_body = configured_extra_body()
+    model = selected_model_id()
+    model_ref = os.getenv("EVAL_OPENCODE_MODEL", f"openai/{model}")
+    if extra_body and model_ref != f"openai/{model}":
+        raise ValueError("Thinking configuration conflicts with EVAL_OPENCODE_MODEL")
     llm_envs = {
         "EVAL_LLM_BASE_URL": os.getenv("EVAL_LLM_BASE_URL", ""),
         "EVAL_LLM_API_KEY": os.getenv("EVAL_LLM_API_KEY", ""),
@@ -236,6 +257,7 @@ def smoke(sbx):
         "OPENCODE_DISABLE_APP_PROXY": "1",
         "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
         "OPENCODE_DISABLE_LSP_DOWNLOAD": "1",
+        "EVAL_LLM_EXTRA_BODY": json.dumps(extra_body, separators=(",", ":")),
     }
 
     print("\n[1/4] 基础环境")
@@ -252,6 +274,12 @@ def smoke(sbx):
     )
     print(r.stdout.strip())
     assert r.exit_code == 0, f"opencode 启动失败: {r.stderr}"
+    if extra_body:
+        version = next(
+            (line.strip() for line in r.stdout.splitlines() if line.strip() == VERIFIED_OPENCODE_VERSION),
+            "",
+        )
+        validate_opencode_version(version, extra_body)
 
     print("\n[3/4] 无外网确认（应当失败才对）")
     r = run(
@@ -282,12 +310,12 @@ def smoke(sbx):
         return True
 
     print("\n[4/4] agent 循环 + 工具调用")
-    model = selected_model_id()
     # 按当前模型生成运行时配置；默认 DeepSeek 配置和镜像均无需修改。
     local_cfg = ROOT / "opencode.json"
     if local_cfg.is_file():
-        sync_runtime_opencode_config(sbx, local_cfg, model)
+        sync_runtime_opencode_config(sbx, local_cfg, model, extra_body)
         print(f"  已同步运行时 OpenCode 配置 → 沙箱 (model={model})")
+        print(f"  本次模型额外请求参数: {json.dumps(extra_body, sort_keys=True)}")
 
     model_relay = None
     try:
@@ -297,7 +325,6 @@ def smoke(sbx):
             llm_envs = model_relay.client_envs(llm_envs)
             print(f"  使用 E2B 控制通道中继: {llm_envs['EVAL_LLM_BASE_URL']} → {upstream}")
 
-        model_ref = os.getenv("EVAL_OPENCODE_MODEL", f"openai/{model}")
         base = llm_envs["EVAL_LLM_BASE_URL"].rstrip("/")
         print(f"  探测网关: {base}/models (model={model}, opencode={model_ref})")
         probe = run(
@@ -311,15 +338,24 @@ def smoke(sbx):
         if "200" not in probe.stdout:
             print("  ⚠️ 网关 /models 未返回 200，继续尝试 chat（部分网关无此端点）")
 
-        if not probe_model_gateway(sbx, base, model, llm_envs):
+        if not probe_model_gateway(sbx, base, model, llm_envs, extra_body):
             return False
 
         # `opencode run` 在该沙箱内核下会卡住；统一走 serve API 记录结构化轨迹。
         prov_id = model_ref.split("/", 1)[0] if "/" in model_ref else "openai"
-        return drive_via_serve(sbx, llm_envs, prov_id, model)
+        ok = drive_via_serve(sbx, llm_envs, prov_id, model)
+        if model_relay is not None:
+            if extra_body or model_relay.require_params:
+                model_relay.wait_until_idle()
+            audit = model_relay.request_audit()
+            if audit["strict"] and audit["rejected_requests"]:
+                print("  严格请求参数校验拒绝了推理请求")
+                return False
+        return ok
     finally:
         if model_relay is not None:
             model_relay.stop()
+            print("  MODEL_REQUEST_AUDIT=" + json.dumps(model_relay.request_audit(), sort_keys=True))
             print(
                 f"  中继已停止: requests={model_relay.request_count} "
                 f"last_error={model_relay.last_error or 'none'}"
@@ -488,6 +524,9 @@ def main():
 
     sbx = None
     try:
+        extra_body = configured_extra_body()
+        if require_request_params() and (not relay_enabled() or not extra_body):
+            raise ValueError("Strict request parameter validation requires relay mode and nonempty extra_body")
         sbx = create_sandbox()
         ok = smoke(sbx)
         return 0 if ok else 1

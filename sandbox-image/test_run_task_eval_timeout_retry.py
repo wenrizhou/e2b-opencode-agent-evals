@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 import tempfile
 import types
@@ -100,6 +102,31 @@ class RunTaskEvalTimeoutRetryTest(unittest.TestCase):
             )
 
         run_one_task.assert_called_once()
+
+    def test_timeout_new_sandboxes_keep_the_same_model_request_configuration(self) -> None:
+        from opencode_runtime_config import render_runtime_opencode_config
+        repository_config = Path(__file__).with_name("opencode.json")
+        seen = []
+
+        def attempt(task, **kwargs):
+            config = json.loads(render_runtime_opencode_config(repository_config, "candidate"))
+            seen.append((kwargs["turn_wait_s"], config["provider"]["openai"]["models"]["candidate"]["options"]))
+            if kwargs["run_attempt"] == 0:
+                raise task_failure(timed_out=True)
+            return {"path": "retry.trajectory.json"}
+
+        with (
+            patch.dict(os.environ, {"EVAL_LLM_EXTRA_BODY": '{"chat_template_kwargs":{"enable_thinking":false}}'}),
+            patch.object(target, "run_one_task", side_effect=attempt),
+        ):
+            _, attempts = target.run_task_with_timeout_retry(
+                {"task_id": "task-1"}, out_dir=Path("/tmp"), force=True,
+                initial_turn_wait_s=300, keep_sandbox=False,
+            )
+        self.assertEqual(attempts, 2)
+        self.assertEqual([wait for wait, _ in seen], [300, 600])
+        self.assertEqual(seen[0][1], seen[1][1])
+        self.assertIs(seen[1][1]["chat_template_kwargs"]["enable_thinking"], False)
 
     def test_second_failure_is_returned_to_batch_loop(self) -> None:
         first_failure = task_failure(timed_out=True)

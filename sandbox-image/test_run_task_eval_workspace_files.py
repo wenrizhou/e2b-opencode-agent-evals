@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import subprocess
 import sys
 import tempfile
 import types
@@ -38,6 +39,52 @@ class FakeSandbox:
 
 
 class RunTaskEvalWorkspaceFilesTest(unittest.TestCase):
+    def test_workspace_initialization_preserves_existing_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workdir = Path(temp_dir) / "task_workspace"
+            workdir.mkdir()
+            existing = {
+                "existing.txt": b"existing content",
+                ".hidden": b"hidden content",
+                "nested/keep.txt": b"nested content",
+            }
+            for relative, content in existing.items():
+                path = workdir / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            sandbox = FakeSandbox()
+            item = {"path": "inputs/prompt.txt", "content": "task input"}
+
+            with patch.object(
+                target,
+                "run",
+                side_effect=lambda _sbx, command: subprocess.run(
+                    ["sh", "-c", command], check=True, capture_output=True
+                ),
+            ):
+                target.write_workspace(sandbox, str(workdir), [item], Path(temp_dir))
+
+            for relative, content in existing.items():
+                self.assertEqual((workdir / relative).read_bytes(), content)
+            self.assertEqual(
+                sandbox.files.writes,
+                [(f"{workdir}/inputs/prompt.txt", "task input")],
+            )
+
+    def test_workspace_initialization_creates_missing_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workdir = Path(temp_dir) / "tasks" / "new task"
+            with patch.object(
+                target,
+                "run",
+                side_effect=lambda _sbx, command: subprocess.run(
+                    ["sh", "-c", command], check=True, capture_output=True
+                ),
+            ):
+                target.write_workspace(FakeSandbox(), str(workdir), [], Path(temp_dir))
+
+            self.assertTrue(workdir.is_dir())
+
     def test_sidecar_binary_is_streamed_to_the_sandbox(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             source_dir = Path(temp_dir)

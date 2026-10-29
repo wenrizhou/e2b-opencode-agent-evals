@@ -97,6 +97,13 @@ export EVAL_LLM_API_KEY=<key>
 python create_eval_sandbox.py
 ```
 
+每题及整题超时重试都会创建新沙箱。自 2026-10-23 起，`run_task_eval.py` 初始化
+`/workspace/tasks/<task_id>` 时只创建目录、上传题目文件，不再清空目录中的已有内容；
+上传仍会覆盖指定的同名文件。任务结束后的沙箱销毁逻辑不变。
+这是一次 harness 初始化行为变更，应在后续实验中记录当前代码版本；任务目录原本
+为空时预期行为等效，若模板或挂载中已有文件，则与此前清空目录的运行条件不同。
+此前已生成的轨迹不受这次代码修改影响。
+
 `run_task_eval.py` 支持两种 `workspace_files` 内容：普通文本继续使用
 `{"path":"说明.md","content":"..."}`；PDF、DOCX 等 sidecar 附件使用
 `{"path":"附件.pdf","source_path":"task_assets/.../附件.pdf","sha256":"..."}`。
