@@ -94,6 +94,140 @@ class GenerationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "extra_body"):
             self.plan()
 
+    def test_three_thinking_modes_are_isolated_in_parallel_subprocesses(self):
+        expected = {
+            "NoThink": {"chat_template_kwargs": {"enable_thinking": False}},
+            "Think": {"chat_template_kwargs": {"enable_thinking": True}},
+            "Default": {},
+        }
+        self.models.write_text(json.dumps({"models": [
+            {"name": name, "gateway_model_id": "api/" + name, "extra_body": body}
+            for name, body in expected.items()
+        ]}))
+        parent = dict(self.env, EVAL_LLM_EXTRA_BODY='{"chat_template_kwargs":{"enable_thinking":true}}',
+                      EVAL_LLM_REQUIRE_REQUEST_PARAMS="1")
+        rows = self.gen.execute(self.plan("--concurrency", "3", "--limit", "1"), parent)
+        self.assertEqual({row["status"] for row in rows}, {"completed"})
+        for event in self.event_rows():
+            self.assertEqual(event["extra_body"], expected[event["model"].split("/")[-1]])
+            self.assertFalse(event["require_params"])
+        for name, body in expected.items():
+            manifest = json.loads((self.out / name / "generation_manifest.json").read_text())
+            self.assertEqual(manifest["extra_body"], body)
+        self.assertEqual(parent["EVAL_LLM_REQUIRE_REQUEST_PARAMS"], "1")
+
+    def test_thinking_parameters_cannot_drift_on_resume(self):
+        self.models.write_text(json.dumps({"models": [{
+            "name": "Alpha", "gateway_model_id": "api/alpha",
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+        }]}))
+        self.gen.execute(self.plan("--limit", "1"), self.env)
+        before = len(self.event_rows())
+        resumed = self.gen.execute(self.plan("--limit", "1"), self.env)
+        self.assertTrue(resumed[0]["skipped"])
+        self.assertEqual(len(self.event_rows()), before)
+        self.models.write_text(self.models.read_text().replace("false", "true"))
+        with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+            self.gen.execute(self.plan("--limit", "1"), self.env)
+        changed = self.gen.execute(self.plan("--limit", "1", "--out", str(self.root / "new-out")), self.env)
+        self.assertEqual(changed[0]["status"], "completed")
+
+    def test_invalid_thinking_parameter_shapes_are_rejected(self):
+        for body in ([], False, {"chat_template_kwargs": {}},
+                     {"chat_template_kwargs": {"enable_thinking": "false"}},
+                     {"chat_template_kwargs": {"enable_thinking": 0}},
+                     {"chat_template_kwargs": {"enable_thinking": False, "other": 1}}):
+            with self.subTest(body=body):
+                self.models.write_text(json.dumps({"models": [{
+                    "name": "Alpha", "gateway_model_id": "api/alpha", "extra_body": body,
+                }]}))
+                with self.assertRaisesRegex(ValueError, "extra_body|chat_template_kwargs"):
+                    self.plan()
+
+    def test_strict_request_parameters_require_relay_and_explicit_model_parameters(self):
+        with self.assertRaisesRegex(ValueError, "requires relay"):
+            self.plan("--require-model-request-params", "--connection-mode", "direct")
+        with self.assertRaisesRegex(ValueError, "nonempty extra_body"):
+            self.plan("--require-model-request-params")
+
+    def test_programmatic_plans_keep_default_model_admission_compatible(self):
+        plan = self.plan("--models", "Alpha", "--limit", "1")
+        model = dict(plan.models[0])
+        del model["extra_body"]
+        admitted = self.gen.Plan(**dict(vars(plan), models=[model]))
+        self.assertEqual(admitted.models[0]["extra_body"], {})
+        self.assertEqual(model.get("extra_body"), None)
+        self.assertEqual(self.gen.execute(admitted, self.env)[0]["status"], "completed")
+
+    def test_strict_generation_checks_request_audit_and_configuration(self):
+        self.models.write_text(json.dumps({"models": [{
+            "name": "Alpha", "gateway_model_id": "api/alpha",
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+        }]}))
+        plan = self.plan("--limit", "1", "--require-model-request-params")
+        row = self.gen.execute(plan, self.env)[0]
+        self.assertEqual(row["status"], "completed")
+        self.assertTrue(all(event["require_params"] for event in self.event_rows()))
+        manifest = json.loads((self.out / ".generation" / "manifest.json").read_text())
+        self.assertEqual(manifest["runtime"]["EVAL_LLM_REQUIRE_REQUEST_PARAMS"], "1")
+        with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+            self.gen.execute(self.plan("--limit", "1"), self.env)
+        attempt = self.out / row["attempt"]
+        source = self.out / row["source"]
+        original = json.loads(source.read_text())
+        for invalid in ("missing", "parameter", "forwarded", "count", "rejected", "expected", "type", "empty"):
+            with self.subTest(invalid=invalid):
+                record = json.loads(json.dumps(original))
+                audit = record["model_transport"]["request_audit"]
+                if invalid == "missing":
+                    del record["model_transport"]["request_audit"]
+                elif invalid == "parameter":
+                    audit["requests"][0]["parameter_match"] = False
+                elif invalid == "forwarded":
+                    audit["requests"][0]["forwarded"] = False
+                elif invalid == "count":
+                    audit["checked_requests"] = 2
+                elif invalid == "rejected":
+                    audit["rejected_requests"] = 1
+                elif invalid == "expected":
+                    audit["expected_extra_body"] = {}
+                elif invalid == "type":
+                    audit["expected_extra_body"]["chat_template_kwargs"]["enable_thinking"] = 0
+                else:
+                    audit.update(requests=[], checked_requests=0, forwarded_requests=0)
+                source.write_text(json.dumps(record))
+                self.assertEqual(self.gen.inspect_attempt(plan, plan.models[0], "task-1", attempt, 0)["status"],
+                                 "invalid_output")
+
+    def test_strict_failure_before_any_request_keeps_empty_or_absent_audit(self):
+        self.models.write_text(json.dumps({"models": [
+            {"name": "Infra", "gateway_model_id": "api/infra",
+             "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}},
+            {"name": "Failure", "gateway_model_id": "api/fail",
+             "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}},
+        ]}))
+        plan = self.plan("--limit", "1", "--require-model-request-params")
+        rows = self.gen.execute(plan, self.env)
+        self.assertEqual({row["status"] for row in rows}, {"failed"})
+        row = next(row for row in rows if row["model"] == "Failure")
+        source = self.out / row["source"]
+        record = json.loads(source.read_text())
+        record["model_transport"]["request_audit"].update(
+            requests=[], checked_requests=0, forwarded_requests=0)
+        source.write_text(json.dumps(record))
+        inspected = self.gen.inspect_attempt(plan, next(model for model in plan.models if model["name"] == "Failure"),
+                                            "task-1", self.out / row["attempt"], 1)
+        self.assertEqual(inspected["status"], "failed")
+
+    def test_configured_parameters_must_match_success_and_failure_records(self):
+        self.models.write_text(json.dumps({"models": [{
+            "name": "Alpha", "gateway_model_id": "api/param-mismatch",
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+        }]}))
+        rows = self.gen.execute(self.plan("--limit", "1"), self.env)
+        self.assertEqual(rows[0]["status"], "invalid_output")
+        self.assertFalse(rows[0].get("path"))
+
     def test_selection_override_and_limit_produce_only_requested_jobs(self):
         self.set_models([("Alpha", None), ("Beta", None)])
         rows = self.gen.execute(self.plan("--models", "Beta", "--gateway-model", "Beta=api/beta",
@@ -131,6 +265,36 @@ class GenerationTests(unittest.TestCase):
         for path in self.out.rglob("*.json*"):
             self.assertNotIn(self.env["EVAL_LLM_API_KEY"], path.read_text())
             self.assertNotIn(self.env["E2B_API_KEY"], path.read_text())
+
+    def test_failed_runner_summary_is_archived_using_failure_path(self):
+        self.set_models([("Alpha", "api/fail")])
+        rows = self.gen.execute(self.plan("--limit", "1"), self.env)
+        row = rows[0]
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual(row["returncode"], 1)
+        self.assertEqual(row["runner_attempts"], 2)
+        attempt = self.out / row["attempt"]
+        summary = json.loads(next(attempt.glob("batch_summary_*.json")).read_text())[0]
+        self.assertEqual(self.out / row["source"], Path(summary["failure_path"]))
+        published = self.out / row["path"]
+        self.assertTrue(published.name.endswith(".failure.json"))
+        self.assertEqual(published.read_bytes(), Path(summary["failure_path"]).read_bytes())
+        record = json.loads(published.read_text())
+        self.assertEqual(record["run_status"], "failed")
+        self.assertEqual(record["error"]["type"], "TurnTimeoutError")
+
+    def test_legacy_failure_json_summary_is_still_supported(self):
+        self.set_models([("Alpha", "api/fail")])
+        plan = self.plan("--limit", "1")
+        row = self.gen.execute(plan, self.env)[0]
+        attempt = self.out / row["attempt"]
+        summary_path = next(attempt.glob("batch_summary_*.json"))
+        entries = json.loads(summary_path.read_text())
+        entries[0]["failure_json"] = entries[0].pop("failure_path")
+        summary_path.write_text(json.dumps(entries))
+        inspected = self.gen.inspect_attempt(plan, plan.models[0], "task-1", attempt, 1)
+        self.assertEqual(inspected["status"], "failed")
+        self.assertEqual(self.out / inspected["source"], Path(entries[0]["failure_json"]))
 
     def test_resume_skips_successes_and_failures_unless_explicitly_retried(self):
         self.set_models([("Alpha", "api/alpha"), ("Beta", "api/fail")])
@@ -197,6 +361,28 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(captured[0]["SMOKE_LEVEL"], "full")
         self.assertEqual(captured[0]["EVAL_LLM_MODEL"], "api/alpha")
 
+    def test_full_smoke_checks_each_selected_models_own_parameters(self):
+        self.models.write_text(json.dumps({"models": [
+            {"name": "Alpha", "gateway_model_id": "api/alpha",
+             "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}},
+            {"name": "Beta", "gateway_model_id": "api/beta", "extra_body": None},
+        ]}))
+        captured = []
+        def process(command, env, stop, **kwargs):
+            captured.append(env)
+            return 0
+        for level, count in (("full", 2), ("env", 1)):
+            with self.subTest(level=level):
+                captured.clear()
+                plan = self.plan("--smoke-level", level)
+                with patch.object(self.gen, "run_process", side_effect=process):
+                    self.original_preflight(plan, self.env, threading.Event(), self.root / "smoke.log", 0)
+                self.assertEqual(len(captured), count)
+                for child, model in zip(captured, plan.models):
+                    self.assertEqual(child["EVAL_LLM_MODEL"], model["gateway_model_id"])
+                    self.assertEqual(json.loads(child["EVAL_LLM_EXTRA_BODY"]), model["extra_body"])
+                    self.assertEqual(child["EVAL_LLM_REQUIRE_REQUEST_PARAMS"], "0")
+
     def test_existing_unmanaged_or_modified_results_are_rejected(self):
         (self.out / "Alpha").mkdir(parents=True)
         legacy = self.out / "Alpha" / "task-1__20260920_000000.trajectory.json"
@@ -237,6 +423,20 @@ class GenerationTests(unittest.TestCase):
         recovered = self.gen.execute(self.plan("--models", "Alpha", "--limit", "1"), self.env)
         self.assertEqual(recovered[0]["status"], "completed")
         self.assertTrue(recovered[0]["skipped"])
+        self.assertEqual(len(self.event_rows()), before)
+
+    def test_failed_child_is_recovered_without_regeneration(self):
+        self.set_models([("Alpha", "api/fail")])
+        plan = self.plan("--limit", "1")
+        row = self.gen.execute(plan, self.env)[0]
+        self.assertEqual(row["status"], "failed")
+        (self.out / row["attempt"] / "result.json").unlink()
+        (self.out / row["path"]).unlink()
+        before = len(self.event_rows())
+        recovered = self.gen.execute(plan, self.env)
+        self.assertEqual(recovered[0]["status"], "failed")
+        self.assertTrue(recovered[0]["skipped"])
+        self.assertTrue((self.out / recovered[0]["path"]).is_file())
         self.assertEqual(len(self.event_rows()), before)
 
     def test_changed_attachment_is_detected_on_resume(self):

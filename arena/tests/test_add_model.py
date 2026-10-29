@@ -195,6 +195,96 @@ class AdmissionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.plan()
 
+    def test_presentation_and_report_switches_require_booleans(self):
+        original = copy.deepcopy(self.spec)
+        for key in ("mark_as_new", "generate_report"):
+            for value in ("false", 0, None):
+                with self.subTest(key=key, value=value):
+                    self.spec = dict(original, **{key: value})
+                    self.spec_path.write_text(json.dumps(self.spec))
+                    with self.assertRaisesRegex(ValueError, key + " must be a boolean"):
+                        self.plan()
+
+    def test_regular_participant_updates_all_board_analysis_and_can_be_next_baseline(self):
+        self.classified_catalog()
+        self.spec.update(mark_as_new=False, generate_report=False)
+        self.spec.pop("report_analysis")
+        self.spec_path.write_text(json.dumps(self.spec))
+        original = self.battles_path.read_bytes()
+        with self.mocks(), \
+                patch.object(admission, "focused_report", side_effect=AssertionError("report invoked")), \
+                patch.object(category_report_writer, "credentials", side_effect=AssertionError("report credentials loaded")):
+            plan = self.plan()
+            self.assertIsNone(plan["report_analysis"])
+            with patch("sys.stdout", new=io.StringIO()) as stdout:
+                self.assertEqual(admission.main(["--spec", str(self.spec_path), "--out", str(self.out)]), 0)
+            preview = json.loads(stdout.getvalue())
+            self.assertNotIn("report", preview["stages"])
+            self.assertIsNone(preview["report_analysis"])
+            self.assertEqual(admission.execute(plan, True), 0)
+            count = len(self.calls)
+            self.assertEqual(admission.execute(self.plan(), False), 0)
+            self.assertEqual(len(self.calls), count)
+        self.assertEqual(self.report_calls, [])
+        self.assertEqual(self.battles_path.read_bytes(), original)
+        self.assertFalse((self.out / "model_report").exists())
+        self.assertFalse((self.out / "model_report_spec.json").exists())
+        state = admission.read(self.out / "pipeline.json")
+        self.assertEqual(state["status"], "complete")
+        self.assertEqual(state["stages"]["report"]["status"], "skipped")
+        self.assertNotIn("report", state["endpoint_sha256"])
+        page = (self.out / "leaderboard/leaderboard.html").read_text()
+        self.assertNotIn('id="model-report-link"', page)
+        data = json.loads(page.split('<script id="data" type="application/json">')[1].split('</script>')[0])
+        self.assertFalse(any(m["is_new"] for m in data["models"]))
+        self.assertEqual(data["metadata"]["run_policy"]["incremental_model"], "New")
+        for section in (data["diagnostics"], data["behavior_metrics"]):
+            self.assertEqual(set(section["models"]), {"A", "B", "New"})
+        self.assertEqual(data["behavior_metrics"]["models"]["New"]["loss_reasons"]["status"], "complete")
+        self.assertEqual(data["dimensions"]["summary"]["battles"], 9)
+        for source in ("all", "judge"):
+            rows = data["dimensions"]["dimensions"][0]["rows"][source]
+            self.assertEqual({r["model"] for r in rows}, {"A", "B", "New"})
+            self.assertEqual(next(r for r in rows if r["model"] == "New")["total"], 6)
+            self.assertFalse(any(r["is_new"] for r in rows))
+        baseline = admission.read(self.out / "baseline_spec.json")
+        self.assertEqual(baseline["classification_tasks"], str(self.root / "classification/tasks.jsonl"))
+        directory = self.root / "Next"
+        directory.mkdir()
+        for task in self.tasks:
+            self.run_file(directory, "Next", task)
+        self.spec.update(baseline_report_spec=str(self.out / "baseline_spec.json"), trajectory_dir="Next")
+        self.spec["model"].update(name="Next", model_id="Next")
+        self.spec_path = self.root / "next.json"
+        self.spec_path.write_text(json.dumps(self.spec))
+        next_out = self.root / "next_output"
+        with self.mocks(), patch.object(admission, "focused_report", side_effect=AssertionError("report invoked")):
+            plan = admission.prepare(self.spec_path, next_out)
+            self.assertEqual(set(plan["models"]), {"A", "B", "New"})
+            self.assertEqual(admission.execute(plan, True), 0)
+        self.assertEqual(len(admission.metrics.read_rows(next_out / "battles.jsonl")), 18)
+        board = admission.read(next_out / "leaderboard/leaderboard.json")
+        self.assertEqual({r["model"] for r in board["rows_fit"]}, {"A", "B", "New", "Next"})
+        imports = admission.read(next_out / "metrics/cache_imports.json")
+        self.assertGreater(imports["reusable"], 0)
+
+    def test_disabled_report_stop_is_rejected_before_writes(self):
+        self.spec["generate_report"] = False
+        self.spec_path.write_text(json.dumps(self.spec))
+        with self.assertRaisesRegex(ValueError, "stop stage is disabled"):
+            admission.execute(self.plan(), False, "report")
+        self.assertFalse(self.out.exists())
+
+    def test_regular_participant_can_generate_a_report_without_new_model_labels(self):
+        self.spec["mark_as_new"] = False
+        self.spec_path.write_text(json.dumps(self.spec))
+        with self.mocks():
+            self.assertEqual(admission.execute(self.plan(), True), 0)
+        report = admission.read(self.out / "model_report/report.json")
+        self.assertFalse(report["focus"]["is_new"])
+        self.assertFalse(any(m["is_new"] for m in report["models"]))
+        self.assertIn("在本模型参与", report["editorial"]["case_policy"])
+
     def test_category_selection_ignores_legacy_case_limit(self):
         self.spec["case_limit"] = 1
         self.spec_path.write_text(json.dumps(self.spec))
@@ -484,7 +574,7 @@ class AdmissionTests(unittest.TestCase):
         plan = self.plan()
         plan["spec"].pop("trajectory_dir")
         env = dict(NEW_TEST_URL="https://model.invalid/v1", NEW_TEST_KEY="test-placeholder", E2B_API_KEY="test-cloud-placeholder")
-        with patch.object(admission.generation, "load_environment", return_value=env), patch.object(admission.generation, "execute", return_value=[{"status": "completed"}]) as execute:
+        with patch.object(admission.generation, "load_environment", return_value=env), patch.object(admission.generation, "execute", return_value=[{"status": "completed"}, {"status": "failed"}]) as execute:
             admission.generate(plan, True)
         generated, passed = execute.call_args.args
         self.assertEqual(generated.smoke_level, "full")

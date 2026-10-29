@@ -33,6 +33,9 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent.parent
 ARENA = ROOT / "arena"
 SANDBOX = ROOT / "sandbox-image"
+sys.path.insert(0, str(SANDBOX))
+from opencode_runtime_config import normalize_extra_body
+
 RUNNER = SANDBOX / "run_task_eval.py"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
 IMAGE_DIGEST = re.compile(r".+@sha256:[a-fA-F0-9]{64}\Z")
@@ -53,6 +56,17 @@ class Plan:
     dry_run: bool
     connection_mode: str = "relay"
     smoke_level: str = "env"
+    require_model_request_params: bool = False
+
+    def __post_init__(self) -> None:
+        # Model admission also constructs plans directly rather than using the CLI.
+        self.models = [dict(model, extra_body=normalize_extra_body(
+            {} if model.get("extra_body") is None else model["extra_body"])) for model in self.models]
+        if self.require_model_request_params:
+            if self.connection_mode != "relay":
+                raise ValueError("require-model-request-params requires relay connection mode")
+            if any(not model["extra_body"] for model in self.models):
+                raise ValueError("require-model-request-params requires nonempty extra_body for every selected model")
 
 
 def read_json(path: Path) -> Any:
@@ -99,6 +113,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--turn-wait", type=int, default=300, help="Initial per-turn timeout; runner retry stays unchanged")
     parser.add_argument("--connection-mode", choices=("relay", "direct"), default="relay")
     parser.add_argument("--smoke-level", choices=("env", "full"), default="env")
+    parser.add_argument("--require-model-request-params", action="store_true",
+                        help="Relay rejects inference requests that omit the configured model parameters")
     parser.add_argument("--retry-failed", action="store_true", help="Explicitly rerun previously failed tasks")
     parser.add_argument("--env-file", action="append", default=[], type=Path)
     parser.add_argument("--dry-run", action="store_true", help="Print the plan without credentials, SDK imports, or writes")
@@ -118,6 +134,8 @@ def build_plan(args: argparse.Namespace) -> Plan:
         raise ValueError("concurrency and turn-wait must be positive")
     if min(args.limit, args.offset) < 0:
         raise ValueError("limit and offset must be nonnegative")
+    if args.require_model_request_params and args.connection_mode != "relay":
+        raise ValueError("require-model-request-params requires relay connection mode")
     source_models = read_json(args.models_file).get("models", [])
     models: dict[str, dict[str, Any]] = {}
     for entry in source_models:
@@ -138,15 +156,17 @@ def build_plan(args: argparse.Namespace) -> Plan:
     chosen = []
     for name in selected:
         model = models[name]
-        if model.get("extra_body"):
-            raise ValueError("extra_body is not supported by the existing runner; configure the model service first")
+        extra_body = normalize_extra_body({} if model.get("extra_body") is None else model["extra_body"])
+        if args.require_model_request_params and not extra_body:
+            raise ValueError("require-model-request-params requires nonempty extra_body for every selected model")
         if model.get("admission") == "unavailable":
             raise ValueError("selected model is marked unavailable")
         model_id = model.get("gateway_model_id")
         if model_id is not None and (not isinstance(model_id, str) or not model_id.strip()):
             raise ValueError("gateway_model_id must be a nonempty string or null")
-        chosen.append({key: model.get(key) for key in
-                       ("name", "source_model", "gateway_model_id", "thinking")})
+        chosen.append(dict({key: model.get(key) for key in
+                            ("name", "source_model", "gateway_model_id", "thinking")},
+                           extra_body=extra_body))
     tasks_path = (args.tasks or ROOT / cfg["dataset"]["tasks"]).resolve()
     text = tasks_path.read_text(encoding="utf-8")
     tasks = ([json.loads(line) for line in text.splitlines() if line.strip()]
@@ -172,7 +192,7 @@ def build_plan(args: argparse.Namespace) -> Plan:
     return Plan(chosen, tasks, tasks_path, args.out.resolve(),
                 args.python or cfg["env"]["eval_python"], args.concurrency,
                 args.per_model_concurrency, args.turn_wait, args.retry_failed, args.dry_run,
-                args.connection_mode, args.smoke_level)
+                args.connection_mode, args.smoke_level, args.require_model_request_params)
 
 
 def load_environment(extra_files: list[Path]) -> dict[str, str]:
@@ -202,8 +222,17 @@ def runtime_environment(plan: Plan, env: dict[str, str]) -> dict[str, str]:
         raise ValueError("EVAL_LLM_BASE_URL must be an HTTP(S) endpoint without credentials or query parameters")
     child = dict(env, E2B_MODEL_RELAY="1" if plan.connection_mode == "relay" else "0",
                  KEEP_SANDBOX="0", E2B_VALIDATE_API_KEY="false",
-                 OPENCODE_DISABLE_MODELS_FETCH="1", PYTHONUNBUFFERED="1")
+                 OPENCODE_DISABLE_MODELS_FETCH="1", PYTHONUNBUFFERED="1",
+                 EVAL_LLM_REQUIRE_REQUEST_PARAMS="1" if plan.require_model_request_params else "0",
+                 EVAL_LLM_EXTRA_BODY="{}")
     return child
+
+
+def model_environment(plan: Plan, env: dict[str, str], model: dict[str, Any]) -> dict[str, str]:
+    # Always override both fields, including an unset model's empty parameters.
+    return dict(env, EVAL_LLM_MODEL=model["gateway_model_id"],
+                EVAL_LLM_EXTRA_BODY=json.dumps(model["extra_body"], sort_keys=True, separators=(",", ":")),
+                EVAL_LLM_REQUIRE_REQUEST_PARAMS="1" if plan.require_model_request_params else "0")
 
 
 def experiment_manifest(plan: Plan, env: dict[str, str]) -> dict[str, Any]:
@@ -234,6 +263,7 @@ def experiment_manifest(plan: Plan, env: dict[str, str]) -> dict[str, Any]:
         "ALLOW_INTERNET", "REQUIRE_NETWORK_ISOLATION", "E2B_MODEL_RELAY",
         "E2B_MODEL_RELAY_UPSTREAM_TIMEOUT", "E2B_MODEL_RELAY_POLL_INTERVAL", "E2B_MODEL_RELAY_PORT",
         "EVAL_OPENCODE_SERVE", "EVAL_OPENCODE_MODEL",
+        "EVAL_LLM_REQUIRE_REQUEST_PARAMS",
     )}
     return {"schema_version": "arena_generation.v1", "tasks_sha256": file_sha256(plan.tasks_path),
             "attachments_sha256": assets, "code_sha256": {p.name: file_sha256(p) for p in code_paths},
@@ -290,13 +320,40 @@ finally:
     print(runner.redact_text(buffer.getvalue()))
 raise SystemExit(status)
 """
-    preflight_env = dict(env, SMOKE_LEVEL=plan.smoke_level, EVAL_LLM_MODEL=plan.models[0]["gateway_model_id"])
     with log.open("w", encoding="utf-8") as stream:
-        code_value = run_process([plan.python, "-c", code], preflight_env, stop,
-                                 stdout=stream, cwd=SANDBOX, lock_fd=lock_fd)
-    if code_value != 0 and not stop.is_set():
-        raise RuntimeError("network/environment prerequisite failed; inspect the preflight log")
+        models = plan.models if plan.smoke_level == "full" else plan.models[:1]
+        for model in models:
+            if stop.is_set():
+                break
+            preflight_env = dict(model_environment(plan, env, model), SMOKE_LEVEL=plan.smoke_level)
+            stream.write("Preflight model: " + model["name"] + "\n")
+            stream.flush()
+            code_value = run_process([plan.python, "-c", code], preflight_env, stop,
+                                     stdout=stream, cwd=SANDBOX, lock_fd=lock_fd)
+            if code_value != 0 and not stop.is_set():
+                raise RuntimeError("network/environment prerequisite failed; inspect the preflight log")
     return log.read_text(encoding="utf-8")
+
+
+def valid_request_audit(record: dict[str, Any], model: dict[str, Any]) -> bool:
+    audit = (record.get("model_transport") or {}).get("request_audit")
+    if (not isinstance(audit, dict) or audit.get("strict") is not True
+            or normalize_extra_body(audit.get("expected_extra_body")) != model["extra_body"]
+            or type(audit.get("rejected_requests")) is not int or audit["rejected_requests"] != 0
+            or type(audit.get("checked_requests")) is not int or audit["checked_requests"] < 0
+            or type(audit.get("forwarded_requests")) is not int or audit["forwarded_requests"] < 0
+            or not isinstance(audit.get("requests"), list)):
+        return False
+    requests = audit["requests"]
+    if any(not isinstance(item, dict) for item in requests):
+        return False
+    posts = [item for item in requests if item.get("method") == "POST"]
+    if (audit["checked_requests"] != len(posts)
+            or audit["forwarded_requests"] != sum(item.get("forwarded") is True for item in posts)):
+        return False
+    if any(item.get("parameter_match") is not True or item.get("forwarded") is not True for item in posts):
+        return False
+    return record.get("run_status") != "completed" or audit["checked_requests"] > 0
 
 
 def inspect_attempt(plan: Plan, model: dict[str, Any], task_id: str,
@@ -311,7 +368,7 @@ def inspect_attempt(plan: Plan, model: dict[str, Any], task_id: str,
         if len(entries) != 1 or entries[0].get("task_id") != task_id:
             return result
         entry = entries[0]
-        source = Path(entry.get("path") or entry.get("failure_json") or "").resolve()
+        source = Path(entry.get("path") or entry.get("failure_path") or entry.get("failure_json") or "").resolve()
         if not source.is_relative_to(attempt) or not source.is_file():
             return result
         record = read_json(source)
@@ -327,11 +384,14 @@ def inspect_attempt(plan: Plan, model: dict[str, Any], task_id: str,
         if (status not in ("completed", "failed")
                 or (record.get("task") or {}).get("task_id") != task_id
                 or (record.get("model") or {}).get("model_id") != model["gateway_model_id"]
+                or normalize_extra_body((record.get("model") or {}).get("extra_body", {})) != model["extra_body"]
                 or (record.get("sandbox") or {}).get("image") != os_image(plan)
                 or ((record.get("model_transport") or {}).get("type") != (
                     "e2b_control_relay" if plan.connection_mode == "relay" else "direct")
                     and not pre_relay_failure)
                 or not (record.get("redaction") or {}).get("applied")
+                or (plan.require_model_request_params and not pre_relay_failure
+                    and not valid_request_audit(record, model))
                 or (status == "completed" and (returncode != 0 or not record.get("turn_logs")))):
             result["status"] = "invalid_output"
             return result
@@ -414,8 +474,10 @@ def run_job(plan: Plan, model: dict[str, Any], task: dict[str, Any],
     attempt = plan.out / ".generation" / "attempts" / model["name"] / task_id / uuid.uuid4().hex
     attempt.mkdir(parents=True)
     atomic_json(attempt / "request.json", {"model": model["name"], "task_id": task_id,
+                                          "extra_body": model["extra_body"],
+                                          "require_model_request_params": plan.require_model_request_params,
                                           "started_ns": time.time_ns()})
-    child_env = dict(env, EVAL_LLM_MODEL=model["gateway_model_id"])
+    child_env = model_environment(plan, env, model)
     command = [plan.python, str(RUNNER), "--tasks", str(plan.tasks_path), "--task-id", task_id,
                "--out", str(attempt), "--turn-wait", str(plan.turn_wait), "--force"]
     try:

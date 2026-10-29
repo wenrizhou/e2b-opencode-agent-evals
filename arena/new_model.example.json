@@ -2,6 +2,8 @@
   "baseline_report_spec": "model_report_gemma26.json",
   "postprocess_spec": "postprocess_direct7.json",
   "config": "config.json",
+  "mark_as_new": true,
+  "generate_report": true,
   "loss_reason_cache_dir": "out/direct7_first300_20260928/loss_reasons_16_approved_v1",
   "classification_tasks": "../data/14_final/task_classification_review_20261014/confirmed_r3/tasks_137.jsonl",
   "model": {

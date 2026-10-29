@@ -43,10 +43,12 @@ def write(path, value):
 
 
 def report_settings(spec):
-    from category_report_writer import writer_config
     supplied = spec.get("report_analysis", {})
     if not isinstance(supplied, dict) or set(supplied) - REPORT_DEFAULTS.keys():
         raise ValueError("report_analysis accepts writer settings and credential environment names, never credentials")
+    if not spec.get("generate_report", True):
+        return None
+    from category_report_writer import writer_config
     settings = dict(REPORT_DEFAULTS, **supplied)
     for key in ("model", "endpoint", "api_key_env"):
         if not isinstance(settings[key], str) or not settings[key].strip():
@@ -63,6 +65,10 @@ def report_settings(spec):
     writer_config(settings["model"], settings["endpoint"], settings["api_key_env"],
                   max_tokens=settings["max_tokens"], timeout=settings["timeout"], max_retries=settings["max_retries"])
     return settings
+
+
+def enabled_stages(spec):
+    return tuple(stage for stage in STAGES if stage != "report" or spec.get("generate_report", True))
 
 
 def verify_run(run, task_id):
@@ -126,6 +132,9 @@ def load_loss_reason_cache(directory, pool, full, selected, taxonomy_path, judge
 def prepare(spec_path, out):
     spec_path, out = Path(spec_path).resolve(), Path(out).resolve()
     spec = read(spec_path)
+    for key in ("mark_as_new", "generate_report"):
+        if type(spec.get(key, True)) is not bool:
+            raise ValueError(key + " must be a boolean")
     analysis = report_settings(spec)
     resolve = lambda p: (spec_path.parent / p).resolve()
     base_path = resolve(spec["baseline_report_spec"])
@@ -457,6 +466,8 @@ def leaderboard(plan):
     policy = copy.deepcopy(plan["policy"])
     policy["notes"] = [*policy.get("notes", []), "Incremental model admission; old battles reused, all BT ratings refitted."]
     policy["incremental_model"] = plan["spec"]["model"]["name"]
+    policy["mark_as_new"] = plan["spec"].get("mark_as_new", True)
+    policy["generate_report"] = plan["spec"].get("generate_report", True)
     policy["incremental_schedule"] = dict(selection="all opponent/task combinations in sorted order", slots="alternating A/B per opponent")
     policy["new_model_runtime"] = dict(image=plan["runtime"]["EVAL_IMAGE"], opencode_version=plan["opencode_version"],
         limits=plan["limits"], connection_mode=plan["spec"]["model"].get("connection_mode", "direct"),
@@ -604,19 +615,27 @@ def html(plan):
     data["leaderboard_source"] = dict(path=str(out / "leaderboard/leaderboard.json"),
                                       sha256=generation.file_sha256(out / "leaderboard/leaderboard.json"))
     atomic_text(out / "leaderboard/leaderboard.html", render_html(data))
+    write(out / "baseline_spec.json", result_spec(plan))
 
 
-def focused_report(plan, live):
-    import export_category_report
+def result_spec(plan):
     out = plan["out"]
-    spec = dict(focus_model=plan["spec"]["model"]["name"], version=out.name, new_model_demo=False,
-                label=plan["spec"].get("label", out.name), tasks=str(plan["task_path"]),
+    spec = dict(tasks=str(plan["task_path"]),
                 battles=[str(out / "battles.jsonl")], full_archives=[str(out / "battles.jsonl")],
                 **{k: str(out / v) for k, v in dict(leaderboard="leaderboard/leaderboard.json", diagnostics="diagnostics.json",
                     behavior_metrics="metrics/behavior_metrics.json", run_manifest="run_manifest.json").items()})
     if plan.get("classification"):
         spec.update(classification_tasks=str(plan["classification"]["tasks"]),
                     classification_taxonomy=str(plan["classification"]["taxonomy"]))
+    return spec
+
+
+def focused_report(plan, live):
+    import export_category_report
+    out = plan["out"]
+    spec = dict(result_spec(plan), focus_model=plan["spec"]["model"]["name"], version=out.name,
+                new_model_demo=False, mark_as_new=plan["spec"].get("mark_as_new", True),
+                label=plan["spec"].get("label", out.name))
     write(out / "model_report_spec.json", spec)
     analysis = plan["report_analysis"]
     args = ["--spec", str(out / "model_report_spec.json"), "--out", str(out / "model_report/report.html"),
@@ -675,12 +694,15 @@ def generate(plan, live):
 OUTPUTS = dict(generation=["trajectories/.generation/manifest.json"], selection=["run_manifest.json"],
     battles=["battles.jsonl", "incremental/schedule.json", "incremental/coverage.json"],
     leaderboard=["diagnostics.json", "leaderboard/leaderboard.json", "leaderboard/leaderboard.csv", "leaderboard/leaderboard.md"],
-    metrics=["metrics/plan.json", "metrics/behavior_metrics.json", "metrics/cache_imports.json"], html=["leaderboard/leaderboard.html"],
+    metrics=["metrics/plan.json", "metrics/behavior_metrics.json", "metrics/cache_imports.json"],
+    html=["leaderboard/leaderboard.html", "baseline_spec.json"],
     report=["model_report_spec.json", "model_report/report.html", "model_report/report.json", "model_report/report.sources.json",
             "model_report/category_report_spec.json", "model_report/category_case_plan.json"])
 
 
 def execute(plan, live, stop_after=None):
+    if stop_after and stop_after not in enabled_stages(plan["spec"]):
+        raise ValueError("requested stop stage is disabled: " + stop_after)
     out = plan["out"]
     out.mkdir(parents=True, exist_ok=True)
     with (out / ".pipeline.lock").open("a") as lock:
@@ -734,6 +756,13 @@ def execute(plan, live, stop_after=None):
             battles=lambda: incremental_battles(plan, live), leaderboard=lambda: leaderboard(plan),
             metrics=lambda: detailed_metrics(plan, live), html=lambda: html(plan), report=lambda: focused_report(plan, live))
         for stage in STAGES:
+            if stage not in enabled_stages(plan["spec"]):
+                if state["stages"].get(stage, {}).get("status") != "skipped":
+                    state["stages"][stage] = dict(status="skipped", reason="generate_report is false")
+                    write(state_path, state)
+                    with (out / "pipeline_events.jsonl").open("a") as stream:
+                        stream.write(metrics.dumps(dict(stage=stage, status="skipped")) + "\n")
+                continue
             complete = state["stages"].get(stage, {}).get("status") == "complete"
             if (live and stage in {"battles", "metrics"}
                     and (not complete or os.environ.get(plan["cfg"]["judge"]["base_url_env"]))):
@@ -779,13 +808,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         plan = prepare(args.spec, args.out)
+        stages = enabled_stages(plan["spec"])
+        if args.stop_after and args.stop_after not in stages:
+            raise ValueError("requested stop stage is disabled: " + args.stop_after)
         print(json.dumps(dict(new_model=plan["spec"]["model"]["name"], baseline_models=plan["models"],
             tasks=len(plan["tasks"]), old_battles=len(plan["pool"].records),
-            max_new_battles=len(plan["tasks"])*len(plan["models"]), stages=list(STAGES),
+            max_new_battles=len(plan["tasks"])*len(plan["models"]), stages=list(stages),
+            mark_as_new=plan["spec"].get("mark_as_new", True), generate_report=plan["spec"].get("generate_report", True),
             image=plan["runtime"]["EVAL_IMAGE"], context=plan["limits"]["context"],
             report_analysis=dict(model=plan["report_analysis"]["model"], api_type="anthropic_messages",
                                  case_selection="one_distinct_battle_per_observed_loss_category",
-                                 legacy_case_limit_ignored="case_limit" in plan["spec"]),
+                                 legacy_case_limit_ignored="case_limit" in plan["spec"]) if plan["report_analysis"] else None,
             comparison_notes=plan["policy"].get("notes", []), out=str(plan["out"])), ensure_ascii=False, indent=2))
         if not (args.run or args.offline):
             return 0

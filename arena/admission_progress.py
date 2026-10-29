@@ -12,7 +12,7 @@ import time
 STAGES = dict(generation="轨迹生成", selection="轨迹校验与选择", battles="新增对战",
               leaderboard="全榜评分", metrics="详细指标", html="榜单页面", report="评测报告")
 STATUS = dict(complete="完成", running="进行中", pending="待补齐", error="错误",
-              interrupted="已中断", waiting="等待")
+              interrupted="已中断", waiting="等待", skipped="已跳过")
 
 
 def read_json(path, default=None):
@@ -183,9 +183,9 @@ def snapshot(out, now=None):
         raise ValueError("输出目录中没有 pipeline.json")
     now = time.time() if now is None else now
     stages = {stage: state.get("stages", {}).get(stage, {}).get("status", "waiting") for stage in STAGES}
-    current = next((stage for stage, status in stages.items() if status != "complete"), None)
+    current = next((stage for stage, status in stages.items() if status not in {"complete", "skipped"}), None)
     return dict(time=datetime.fromtimestamp(now).astimezone().isoformat(timespec="seconds"),
-                stages=stages, current_stage=current, complete=all(s == "complete" for s in stages.values()),
+                stages=stages, current_stage=current, complete=current is None,
                 writer_active=writer_active(out / ".pipeline.lock"), battles=battle_progress(out, now),
                 metrics=metric_progress(out), report=report_progress(out))
 

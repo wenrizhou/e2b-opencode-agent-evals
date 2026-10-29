@@ -10,6 +10,69 @@
 实际支持的上下文长度，以及端点和凭证的环境变量名。不要在 JSON 中填写凭证值。
 路径相对于配置文件；`eval_python` 相对路径也相对于配置文件。
 
+### 普通参赛模型：仅入榜，不生成专题报告
+
+模型可以从各自独立的轨迹目录逐个接入，不需要合并或搬动原始文件。在完整配置的顶层
+加入以下字段（下例是配置片段，不是独立配置）：
+
+```json
+{
+  "mark_as_new": false,
+  "generate_report": false,
+  "trajectory_dir": "../sandbox-image/results/model_x_batch/ModelX"
+}
+```
+
+`model.name` 填榜单显示名称，`model.model_id` 必须匹配原始轨迹中的请求模型 ID。
+`trajectory_dir` 相对于配置文件，直接指向包含原始轨迹及对应 `.run.log` 的目录。
+轨迹的校验和首次 300 秒选取规则与其他接入方式相同；已有完整冒烟和网络探针记录仍需保留。
+
+两个开关均只接受布尔值，默认均为 `true`，保留原有接入行为：
+
+- `mark_as_new: false`：以普通参赛模型展示，总榜、分赛道与能力卡片不显示“新”标签；
+  接入模型名称、运行条件和增量调度仍保存在元数据中。
+- `generate_report: false`：不执行独立专题报告，不调用报告分析模型，也不要求其服务或
+  凭证；可省略 `report_analysis`。报告阶段记录为 `skipped`，榜单不显示报告入口。
+  对战与详细指标仍会调用 judge，需要原有 judge 配置及凭证。
+
+普通参赛模型仍参加胜负矩阵、全池 BT 拟合、运行体检、纠正落实、命令恢复、工具幻觉、
+败因统计及全榜基准。保留 `classification_tasks`（以及可选的 `classification_taxonomy`），
+即可同时更新分赛道排行、代表模型和能力卡片。这些内容不依赖独立专题报告。
+两个开关也可独立使用；普通模型单独生成报告时同样不显示“新模型”标签。
+
+预览和正式执行沿用相同入口，为每个模型使用独立的完整配置和新的输出目录：
+
+```bash
+.venv/bin/python arena/add_model.py \
+  --spec arena/model_x.local.json --out arena/out/model_x_v1 --dry-run
+
+.venv/bin/python arena/add_model.py \
+  --spec arena/model_x.local.json --out arena/out/model_x_v1 --run
+```
+
+该模式完整运行到 `html` 后正常完成，无需 `--stop-after html`。
+`--stop-after report` 在禁用报告时会报配置错误；其他停止阶段和离线续跑仍可使用。
+自定义本地配置也不要提交凭证；`.local.json` 文件不是全部自动忽略的，按需加入本地
+Git 排除规则，或放进已忽略的本地目录。
+
+每次完成榜单页面后，输出目录会保存独立的 `baseline_spec.json`，包含榜单、合并对战池、
+轨迹清单、指标缓存和分类数据的引用，不要求存在专题报告。下一个模型的完整配置将
+`baseline_report_spec` 指向这份文件，就会与此前全部参赛模型对战：
+
+```json
+{
+  "baseline_report_spec": "out/model_x_v1/baseline_spec.json"
+}
+```
+
+继续保留其余公共配置和分类字段，并改成下一个模型的 `model`、`trajectory_dir` 及输出目录。
+旧对战和通过校验的旧指标缓存会复用，全榜评分、汇总分母和败因基准重新计算。
+若原配置指定了独立 `loss_reason_cache_dir`，其对战池必须匹配新的基线；前一版完整指标
+已包含这些判定时可删除该字段，改由新基线的 `metrics/` 缓存复用。
+起始基线决定是否包含 MiniCPM，开关不增删已有参赛模型。
+
+已有完成版本保持原样；添加这些配置或升级入口代码后，使用新的输出目录。
+
 ### 二级赛道与能力卡片
 
 这些部分由共享页面模板生成，不是对某一份导出 HTML 的手工修改。
@@ -183,7 +246,7 @@ relay 时上游凭证保留在宿主机。judge 和云管理凭证不作为模�
   judge 调用失败会待补判，不会误认为成功结束，也不新增随机重复对战。
 - 新模型加入后全池重新拟合 BT，旧模型的分数及名次可能改变。旧榜的值不直接拼接到新榜。
   原有挂牌条件和 provisional 状态继续保留，完成流程不等于满足挂牌条件。
-  新榜单在本次新增模型名称右侧显示紫色“新”标记；旧模型不标记。该标记保存在接入元数据中，
+  默认在本次新增模型名称右侧显示紫色“新”标记；`mark_as_new: false` 可关闭，旧模型不标记。该设置保存在接入元数据中，
   重新导出或刷新指标后仍保留，不修改模型名称和评分。
 - 详细指标包括四类终止错误、600 秒恢复、固定纠正集合的落实率、命令恢复和中位重试数、
   不存在工具的调用率、配置指定的败因类别及整体基准倍率，并保留样本覆盖和不可评估项。
@@ -218,8 +281,9 @@ relay 时上游凭证保留在宿主机。judge 和云管理凭证不作为模�
   battles.jsonl                          旧对战 + 新对战的完整计分池
   diagnostics.json
   leaderboard/leaderboard.{json,csv,md,html}
+  baseline_spec.json                      下次接入可用的基线引用，无需专题报告
   metrics/plan.json / judgments.jsonl / behavior_metrics.json
-  model_report_spec.json                  总入口传给分类报告的输入配置
+  model_report_spec.json                  仅启用报告时，传给分类报告的输入配置
   model_report/report.{html,json,sources.json}
   model_report/category_report_spec.json / category_case_plan.json
   model_report/analysis_cache/            分类案例分析；无赛道分类时也保存综合分析

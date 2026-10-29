@@ -51,6 +51,17 @@ class ProgressTests(unittest.TestCase):
         self.assertFalse(data["writer_active"])
         self.assertIn("可能已停止", progress.render(data))
 
+    def test_skipped_report_is_complete_and_watch_exits(self):
+        stages = {stage: dict(status="complete") for stage in progress.STAGES}
+        stages["report"] = dict(status="skipped", reason="generate_report is false")
+        self.write("pipeline.json", dict(status="complete", stages=stages))
+        data = progress.snapshot(self.out)
+        self.assertTrue(data["complete"])
+        self.assertIsNone(data["current_stage"])
+        self.assertIn("评测报告[已跳过]", progress.render(data))
+        with redirect_stdout(io.StringIO()), patch.object(progress.time, "sleep", side_effect=AssertionError("watch did not exit")):
+            self.assertEqual(progress.main(["--out", str(self.out), "--watch"]), 0)
+
     def test_eta_uses_judge_mtimes_only(self):
         schedule = [dict(uid=str(i), model_a="New", model_b="Old", task_id=f"t{i}") for i in range(22)]
         self.write("incremental/schedule.json", schedule)

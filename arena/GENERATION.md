@@ -36,8 +36,43 @@ python3 arena/gen_trajectories.py --models Qwen3.6-35B-A3B --limit 3 --dry-run
 模型上游凭证留在宿主机，沙箱只使用本地中继占位凭证。
 显式 `--connection-mode direct` 可选择直连，此时参赛模型凭证按 runner 原有规则注入沙箱。
 默认仍是 relay。`--smoke-level full` 可执行模型工具调用准入冒烟，默认仍是 env 网络冒烟。
-模型部署的推理模式需自行确认并记录在配置中；`thinking` 是元数据。
-现有 runner 不支持传入 `extra_body`，脚本会拒绝非空值，避免配置被静默忽略。
+`thinking` 只作实验元数据，不控制服务的推理模式。
+
+### 按模型配置思考模式
+
+模型清单中的 `extra_body` 支持可选的嵌套布尔参数：
+
+```json
+{
+  "name": "Qwen3.5-35B-A3B-NoThink",
+  "gateway_model_id": "/user/linbiyuan/models/Qwen3.5-35B-A3B",
+  "extra_body": {
+    "chat_template_kwargs": {"enable_thinking": false}
+  }
+}
+```
+
+未填写、`null` 或 `{}` 表示不新增或覆盖思考开关，沿用基础配置和模型服务默认行为；显式 `false`
+关闭思考，显式 `true` 开启思考。各模型单独选择，不会统一关闭所有模型的思考。
+当前只接受上述参数和严格布尔值，不接受顶层 `enable_thinking` 或字符串 `"false"`。
+参数会写入选中模型的 OpenCode 原生 `options.chat_template_kwargs`，覆盖首次推理、
+工具结果后的继续推理及后续用户轮。每个 runner 子进程都覆盖自己的参数环境，
+无配置的模型显式使用空对象，避免继承宿主机或其他模型的配置。
+
+需要在发送前强制检查参数时，使用 relay 和 `--require-model-request-params`：
+
+```bash
+/opt/conda/envs/e2b-eval/bin/python arena/gen_trajectories.py \
+  --models-file /path/to/models.no-think.json --models Qwen3.5-35B-A3B-NoThink \
+  --connection-mode relay --require-model-request-params --smoke-level full \
+  --limit 1 --out arena/out/qwen35-no-think-validation
+```
+
+该选项要求每个选中模型都有非空 `extra_body`。中继原样转发符合配置的请求，
+缺参、类型错误或值冲突时拒绝发送，并在轨迹 `model_transport.request_audit` 中记录。
+生成器会复核审计后再发布成功轨迹。直连模式保留 OpenCode 原生参数透传，
+无法使用这一发送前阻断选项；需要通过独立抓取实际请求检查服务行为。
+API 参数和响应可以确认服务的非思考模式，不能证明模型内部没有额外计算。
 
 填好凭证和实际模型 ID 后，例如先运行一个模型的三道题：
 
@@ -58,8 +93,9 @@ python3 arena/gen_trajectories.py --models Qwen3.6-35B-A3B --limit 3 --dry-run
 ```
 
 并发默认均为 1，需要按实际沙箱配额和模型服务负载调整。
-每个有待运行任务的批次先顺序执行一次已有 `SMOKE_LEVEL=env` 冒烟，再派发任务，
-因此额外使用一次短时沙箱，计入运行成本。网络探针结果保存在批次 preflight 日志中；
+每个有待运行任务的批次先顺序执行已有冒烟，再派发任务。默认 `SMOKE_LEVEL=env`
+执行一次；选择 `--smoke-level full` 则逐模型使用各自参数执行，计入运行成本。
+网络探针结果保存在批次 preflight 日志中；
 平台未强制隔离时日志会保留警告，严格隔离模式则阻止运行。
 该探针不替代各模型的 `SMOKE_LEVEL=full` 工具调用准入检查。
 
@@ -88,7 +124,8 @@ python3 arena/gen_trajectories.py --models Qwen3.6-35B-A3B --limit 3 --dry-run
 已有 runner 的首次超时整题重跑一次、重跑每轮 600 秒的策略保持不变；外层不自动追加重试。
 `--turn-wait` 默认 300 秒，只设置首次运行的每轮超时，属于实验配置。
 
-题集文件、附件内容、runner/中继/OpenCode 配置、镜像、超时和已登记模型映射会写入 manifest。
+题集文件、附件内容、runner/中继/OpenCode 配置、镜像、超时、已登记模型映射、
+每个模型的有效 `extra_body` 和严格检查开关会写入 manifest。
 同一输出目录内如检测到变化，会拒绝续跑，应另开实验目录。可以改变本次选取的模型、
 任务子集和并发，逐步补齐同一版本。未经生成器登记的旧轨迹不会被自动接纳，
 默认目录已有手工试跑数据时，应使用上述新 `--out` 路径。
@@ -101,6 +138,8 @@ Ctrl+C/SIGTERM 停止派发并向在跑的 runner 发送 SIGINT，让其执行�
 退出码：全部成功（包括复用成功）为 `0`，存在失败为 `1`，配置或前置条件失败为 `2`，
 正常响应中断为 `130`。控制台不转发原始子进程输出，诊断使用 runner 已脱敏的日志。
 配置变更或显式重跑失败任务会影响与历史数据的可比性，应在实验说明中记录。
+思考开关或连接模式变化属于新的实验条件，需要新的 `--out` 目录；
+同一配置续跑和 runner 的 300/600 秒超时重试均保留原参数。
 
 传给 Arena 时指定模型目录，例如：
 
@@ -123,4 +162,6 @@ Ctrl+C/SIGTERM 停止派发并向在跑的 runner 发送 SIGINT，让其执行�
 ```
 
 测试使用真实本地子进程模拟 runner 的输入输出，网络冒烟被替换为离线结果。
-它们验证调度、失败保留、恢复、配置漂移和归档，不代表已通过 e2b 在线集成验证。
+它们验证调度、失败保留、恢复、配置漂移、三态参数隔离和请求审计归档，
+不代表已通过 e2b 在线集成验证。在线验收应经本入口对各模型运行真实多轮工具任务，
+检查每次上游请求的嵌套布尔值、工具产物和原始响应；缺失 reasoning usage 应记录为未知。
