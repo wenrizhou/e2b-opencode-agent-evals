@@ -32,6 +32,28 @@ evaluation conditions.
   `sandbox-image/opencode.json` has `mcp: {}`; offline search and mock MCP services
   are not available merely because a task or design document mentions them.
 
+### Trajectory Generation Entry Points
+
+- Use `arena/gen_trajectories.py` for trajectory batch generation. Use
+  `arena/add_model.py` when the user requests the broader model admission workflow;
+  a request to generate trajectories alone does not authorize scoring or reports.
+  Keep `sandbox-image/run_task_eval.py` as the existing task runner, including for
+  focused single-task validation.
+- Start new models, deployments, and batches through existing configuration,
+  runtime environment variables, and CLI arguments. Select the connection mode
+  explicitly and use a new output directory when requested.
+- Do not create, copy, or reuse separate batch launchers such as
+  `launch_formal137.py`, per-batch Python or shell launch scripts, or custom
+  scheduling wrappers. This applies inside ignored results directories as well.
+  A new model, job ID, or output directory is not a reason to add another entry
+  point. Historical launch scripts are experiment records, not the default
+  generation workflow. Only create a separate entry point if the user explicitly
+  requests one.
+- Preserve preflight checks, experiment manifests, credential redaction, logs,
+  and existing resume and timeout retry behavior through the existing workflow.
+  If a needed capability is missing, extend the existing entry point with the
+  relevant validation instead of implementing another launcher.
+
 ### Sandbox Dependencies and Network
 
 - Freeze dependencies at image build time. Do not introduce runtime dependency
@@ -71,6 +93,7 @@ evaluation conditions.
 |---|---|
 | Sandbox image and harness | `sandbox-image/Dockerfile`, `sandbox-image/opencode.json`, `sandbox-image/README.md` |
 | Direct model access and launch runbook | `sandbox-image/DIRECT_MODEL_RUNBOOK.md` (verified job expose workflow, proxy/TLS troubleshooting, and experiment settings) |
+| Trajectory batch generation and model admission | `arena/gen_trajectories.py`, `arena/add_model.py`, `arena/ADD_MODEL.md` |
 | Evaluation scheduling | `sandbox-image/run_task_eval.py`, `sandbox-image/run_single_turn_eval.py` |
 | Model configuration and relay | `sandbox-image/opencode_runtime_config.py`, `sandbox-image/e2b_model_relay.py` |
 | Scoring and normalization | `scoring/README.md`, `scoring/graders.py`, `scoring/normalize.py`, `scoring/judge.py` |
