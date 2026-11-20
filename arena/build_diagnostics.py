@@ -40,10 +40,45 @@ def classify(record):
 
 
 def select_runs(directory, tasks):
-    """Earliest filename timestamp, never success-prioritized; budget proven by sibling log."""
+    """Select first-run records, including published ``gen_trajectories`` bundles.
+
+    External batches produced by ``gen_trajectories.py`` publish a flattened
+    copy in ``<model>/*.trajectory.json`` but keep the authoritative run log
+    and snapshots under ``<model>/../.generation/attempts/<model>/``.  When
+    that attempts tree is present, read the source records there so the log,
+    snapshot and trajectory provenance stay together.  Older batches without
+    an attempts tree continue to use the top-level sibling-log layout.
+    """
     candidates = {}
     audit = {'unverified_budget': [], 'ignored_budget': [], 'inputs': []}
-    for path in sorted(Path(directory).glob('*.json')):
+    directory = Path(directory)
+    attempts_root = None
+    if (directory / ".generation" / "attempts").is_dir():
+        # The caller may point at the model's published directory or directly
+        # at its attempts directory.  Both forms are useful for external
+        # trajectory admission and remain read-only.
+        attempts_root = directory / ".generation" / "attempts"
+    elif (directory.parent / ".generation" / "attempts" / directory.name).is_dir():
+        attempts_root = directory.parent / ".generation" / "attempts" / directory.name
+    elif (directory / "attempts").is_dir():
+        attempts_root = directory / "attempts"
+
+    if attempts_root is not None:
+        model_root = attempts_root
+        if model_root.name != directory.name and (model_root / directory.name).is_dir():
+            model_root = model_root / directory.name
+        paths = []
+        for task_id in sorted(tasks):
+            task_root = model_root / task_id
+            for attempt in sorted(task_root.iterdir()) if task_root.is_dir() else []:
+                if not attempt.is_dir():
+                    continue
+                paths.extend(attempt.glob("*.trajectory.json"))
+                paths.extend(attempt.glob("*.failure.json"))
+    else:
+        paths = directory.glob('*.json')
+
+    for path in sorted(paths):
         match = RUN_NAME.fullmatch(path.name)
         if not match or match['task'] not in tasks:
             continue

@@ -44,6 +44,27 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(selected, {})
         self.assertEqual(len(audit['unverified_budget']), 1)
 
+    def test_external_generation_attempts_keep_source_log_and_first_budget(self):
+        published = self.root / 'Model'
+        attempts = self.root / '.generation' / 'attempts' / 'Model' / 't'
+        first = attempts / 'first'
+        retry = attempts / 'retry'
+        first.mkdir(parents=True)
+        retry.mkdir(parents=True)
+        for directory, stamp, budget, suffix, status in (
+                (first, '100000', 300, '', 'failed'),
+                (retry, '101000', 600, '__retry1', 'completed')):
+            stem = f't__20260922_{stamp}{suffix}'
+            path = directory / f'{stem}.failure.json' if status == 'failed' else directory / f'{stem}.trajectory.json'
+            path.write_text(json.dumps(dict(task={'task_id': 't'}, run_status=status,
+                                            stage='turn_1', error={'type': 'TurnTimeoutError'})))
+            (directory / f'{stem}.run.log').write_text(f'turn_wait_s={budget}\n')
+        selected, retries, audit = self.mod.select_runs(published, {'t'})
+        self.assertEqual(selected['t']['budget'], 300)
+        self.assertEqual(selected['t']['path'], str(next(first.glob('*.failure.json')).resolve()))
+        self.assertEqual(retries['t']['budget'], 600)
+        self.assertEqual(len(audit['unverified_budget']), 0)
+
     def test_terminal_errors_classified_without_counting_recovered_tool_errors(self):
         fixtures = [('completed', 'RuntimeError', 'Input length', None),
                     ('failed', 'TurnTimeoutError', '', 'turn_timeout'),
