@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 import html
 import io
@@ -15,9 +16,10 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 import tempfile
-from typing import Any
+from typing import Any, Sequence
 from urllib.parse import quote, unquote, urlsplit
 import zipfile
+from zoneinfo import ZoneInfo
 
 try:
     from .file_access import FileResolver
@@ -125,7 +127,7 @@ def html_document(text: str) -> str:
 
 def labels_for(checkpoints: list[dict[str, Any]]) -> list[dict[str, Any]]:
     labels = []
-    for checkpoint in checkpoints:
+    for ordinal, checkpoint in enumerate(checkpoints, 1):
         criteria = {}
         for answer in ("yes", "no", "unknown"):
             value = checkpoint.get(answer + "_when")
@@ -135,11 +137,20 @@ def labels_for(checkpoints: list[dict[str, Any]]) -> list[dict[str, Any]]:
         critical = checkpoint.get("critical", False)
         if not isinstance(critical, bool):
             raise ExportError("rubric critical must be boolean when present")
+        order = ordinal * 10
+        tag_id = checkpoint["id"]
         labels.append({
-            "tag_type": "single", "tag_id": checkpoint["id"],
+            "tag_type": "single", "tag_id": tag_id,
             "view_name": checkpoint["question"], "enum_list": ENUM_LIST,
             "rubric": {"dimension": checkpoint.get("dimension", ""),
                        "critical": critical, "criteria": criteria},
+            "order": order,
+        })
+        labels.append({
+            "tag_type": "text_box", "tag_id": tag_id + ".notes",
+            "view_name": "备注", "required": False, "display": "true",
+            "order": order + 1, "default_value_option": "no",
+            "default_value": "", "value": "", "is_global": False,
         })
     return labels
 
@@ -452,20 +463,29 @@ def apply_sample_layout(order: dict[str, Any], source_assets: dict[str, Asset],
 def export_work_orders(*, battles: Path, tasks: Path, out: Path, project_root: Path = ROOT,
                        task_assets: Path | None = None, asset_base_url: str = "",
                        dry_run: bool = False, limit: int | None = None,
-                       layout: str = "shared", per_task_limit: int | None = None) -> dict[str, Any]:
+                       layout: str = "shared", per_task_limit: int | None = None,
+                       include_models: Sequence[str] | None = None) -> dict[str, Any]:
     if limit is not None and limit < 1:
         raise ExportError("limit must be positive")
     if per_task_limit is not None and per_task_limit < 1:
         raise ExportError("per-task limit must be positive")
     if layout not in ("shared", "sample"):
         raise ExportError("unknown export layout")
+    if include_models is None:
+        model_filter: tuple[str, ...] = ()
+    else:
+        if isinstance(include_models, str):
+            raise ExportError("include_models must be a sequence of model names")
+        model_filter = tuple(dict.fromkeys(include_models))
+        if any(not isinstance(model, str) or not model.strip() for model in model_filter):
+            raise ExportError("include_models must contain non-empty model names")
     targets = [out]
     if layout == "sample":
         component(out.name)
         parsed = urlsplit(asset_base_url)
         if parsed.scheme != "https" or unquote(parsed.path.rstrip("/").rsplit("/", 1)[-1]) != out.name:
             raise ExportError("sample layout requires an HTTPS base URL ending with the output directory name")
-        targets += [out.with_name(out.name + suffix) for suffix in (".zip", ".alignment.jsonl", ".manifest.json")]
+        targets += [out.with_name(out.name + suffix) for suffix in (".alignment.jsonl", ".manifest.json")]
     if not dry_run and any(path.exists() for path in targets):
         raise ExportError("output directory or companion file already exists; choose a new directory")
     exporter = Exporter(tasks=tasks, project_root=project_root, task_assets=task_assets,
@@ -474,7 +494,9 @@ def export_work_orders(*, battles: Path, tasks: Path, out: Path, project_root: P
     skipped = Counter()
     selected = []
     for row in rows:
-        if row.get("decided_by") != "judge":
+        if model_filter and not any(row.get(side) in model_filter for side in ("model_a", "model_b")):
+            skipped["model_filter"] += 1
+        elif row.get("decided_by") != "judge":
             skipped[str(row.get("decided_by", "missing_decided_by"))] += 1
         elif any(row.get("run_choice", {}).get(side, {}).get("status") != "completed" for side in ("a", "b")):
             skipped["judge_with_non_completed_run"] += 1
@@ -527,6 +549,7 @@ def export_work_orders(*, battles: Path, tasks: Path, out: Path, project_root: P
         "sources": {key: {"path": str(path.resolve()), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
                     for key, path in (("battles", battles), ("tasks", tasks))},
         "layout": layout, "per_task_limit": per_task_limit,
+        "include_models": list(model_filter),
         "tasks_without_eligible_battles": sorted({row["task_id"] for row in rows} - set(eligible_counts)),
         "tasks_below_per_task_limit": {task_id: count for task_id, count in sorted(eligible_counts.items())
                                       if per_task_limit is not None and count < per_task_limit},
@@ -556,15 +579,26 @@ def export_work_orders(*, battles: Path, tasks: Path, out: Path, project_root: P
             target.write_bytes(asset.redacted_data if asset.redacted_data is not None else data)
         alignment_name = out.name + ".alignment.jsonl" if layout == "sample" else "alignment.jsonl"
         manifest_name = out.name + ".manifest.json" if layout == "sample" else "manifest.json"
-        zip_name = out.name + ".zip" if layout == "sample" else "work_orders.zip"
+        packaged_at = datetime.now(ZoneInfo("Asia/Shanghai"))
+        zip_name = packaged_at.strftime("%Y%m%d_%H%M%S") + ".zip"
+        zip_path = (out.parent if layout == "sample" else out) / zip_name
+        if zip_path.exists() or zip_path.is_symlink():
+            raise ExportError("ZIP output already exists; retry with a later packaging time")
+        manifest.update({"zip_name": zip_name, "zip_path": str(zip_path.resolve()),
+                         "packaged_at": packaged_at.isoformat(timespec="seconds")})
         (stage / alignment_name).write_text(alignment_text, encoding="utf-8")
         (stage / manifest_name).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        with zipfile.ZipFile(stage / zip_name, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(stage / zip_name, "x", compression=zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(package.rglob("*")):
                 if path.is_file():
                     archive.write(path, path.relative_to(stage).as_posix())
         if layout == "sample":
-            for name in (alignment_name, manifest_name, zip_name):
+            # The staging directory is a sibling; a hard link publishes without overwriting a concurrent ZIP.
+            try:
+                zip_path.hardlink_to(stage / zip_name)
+            except FileExistsError:
+                raise ExportError("ZIP output already exists; retry with a later packaging time") from None
+            for name in (alignment_name, manifest_name):
                 (stage / name).rename(out.parent / name)
             package.rename(out)
         else:
@@ -583,6 +617,8 @@ def main() -> int:
     parser.add_argument("--layout", choices=("shared", "sample"), default="shared",
                         help="sample: task_id/input and question_id/a/b directories with an HTTPS base URL")
     parser.add_argument("--per-task-limit", type=int, help="keep at most N completed LLM-judged battles per task, sorted by UID")
+    parser.add_argument("--include-model", dest="include_models", action="append",
+                        help="keep battles where model_a or model_b exactly matches this name; repeat for multiple models")
     parser.add_argument("--limit", type=int, help="export the first N battles in stable task/UID order")
     parser.add_argument("--dry-run", action="store_true", help="validate all selected inputs without writing files")
     args = parser.parse_args()

@@ -4,6 +4,14 @@
 `sample_trajectory_work_order.v1.ab.zip` 使用的 `trajectory_work_order.v1`。
 只使用 Python 标准库，不调用模型、judge、E2B 或对象存储，不修改原始数据或标注。
 
+两种布局的 ZIP 均在开始压缩时读取一次北京时间（`Asia/Shanghai`），按
+`YYYYMMDD_HHMMSS.zip` 命名，例如 `20261112_153025.zip`。`sample` 布局的 ZIP
+保存在 `--out` 目录旁，`shared` 布局保存在 `--out` 目录内。包内目录和 JSONL
+名称仍由原有布局及 `--out` 决定，附件 URL 仍由 `--asset-base-url` 决定。
+manifest 和终端统计记录 `zip_name`、绝对路径 `zip_path` 和带时区的
+`packaged_at`；`--dry-run` 不打包，也不生成这些打包字段。同名 ZIP 已存在时
+报错，稍后重试，不覆盖已有文件。
+
 ## 2026-10-20 样例目录导出
 
 本批按用户确认使用 `sample` 布局，每题按对战 UID 排序最多取两场正常对战。
@@ -28,12 +36,12 @@ data/
     <question_id>/
       a/...                        A 模型产物
       b/...                        B 模型产物
-  trajectory_work_order_20261020.zip
+  <YYYYMMDD_HHMMSS>.zip             打包时的北京时间
   trajectory_work_order_20261020.alignment.jsonl
   trajectory_work_order_20261020.manifest.json
 ```
 
-ZIP 只含同名数据目录；私有对齐索引和导出记录在数据目录及 ZIP 外。
+ZIP 只含与 `--out` 同名的数据目录；私有对齐索引和导出记录在数据目录及 ZIP 外。
 `question_id` 仍为 `<task_id>__<battle_uid>`，同题的不同对战不会混用 A/B 文件。
 输入附件共用 `<task_id>/input/<文件路径>`，目录和 URL 不包含对战 UID；
 模型产物使用 `<question_id>/a|b/<文件路径>`，保留对战区分。
@@ -58,6 +66,8 @@ ZIP 只含同名数据目录；私有对齐索引和导出记录在数据目录�
   `data/14_final/tasks_with_rubrics.jsonl`。
 - `--task-assets`：输入附件根目录；默认使用 `--tasks` 同级的 `task_assets/`。
 - `--project-root`：原始相对轨迹、snapshot、artifact 路径的解析根，默认仓库根目录。
+
+- `--include-model`：按模型显示名精确筛选；可重复传入多个值，保留 `model_a` 或 `model_b` 命中的对战。筛选只作用于导出，不修改原始 `battles.jsonl`。
 
 仅保留 `decided_by == "judge"` 且 `run_choice.a.status`、`run_choice.b.status`
 均为 `completed` 的对战。保留原始 A/B 顺序，不追加配对，不以重试结果替换原运行。
@@ -98,7 +108,7 @@ ZIP 已包含文件就假设新页面支持相对 URL。更换地址需导出到
 
 ```text
 <out>/
-  work_orders.zip                   只含 package/，可交给新页面导入
+  <YYYYMMDD_HHMMSS>.zip             只含 package/，可交给新页面导入
   package/
     work_orders.jsonl              每行一场对战，顶层字段与样例相同
     assets/input/<task_id>/...      共享输入附件
@@ -144,6 +154,7 @@ ZIP 已包含文件就假设新页面支持相对 URL。更换地址需导出到
 | 格式常量 | `tag_type` | 固定 `single` |
 | `id` | `tag_id` | 原样保留 |
 | `question` | `view_name` | 原样保留 |
+| checkpoint 在本轮中的序号 | `order` | 第 n 个 checkpoint 为 `n * 10` |
 | 固定选项 | `enum_list` | `yes/是`、`no/否`、`unknown/无法判断` |
 | `dimension` | `rubric.dimension` | 原样保留；缺失为 `""` |
 | `critical` | `rubric.critical` | 有值时必须为布尔值；缺失为 `false`，与现有查看器行为一致，不按维度推断 |
@@ -151,6 +162,13 @@ ZIP 已包含文件就假设新页面支持相对 URL。更换地址需导出到
 | `no_when` | `rubric.criteria.no` | 原样保留 |
 | `unknown_when` | `rubric.criteria.unknown` | 原样保留 |
 | `review_flags`、是否存在 `critical` | `alignment.checkpoint_metadata[tag_id]` | 不给样例增加新字段；在独立索引保留审核提示和关键项来源状态 |
+
+每个 checkpoint 后还会输出一个固定备注标签，方便标注者解释该检查项的选择：
+`tag_type` 为 `text_box`，`tag_id` 为 `<checkpoint id>.notes`，`view_name` 为
+`备注`，`order` 为对应 checkpoint 的 `order + 1`；`required` 为 `false`，
+`display` 为字符串 `"true"`，`default_value_option` 为 `no`，`default_value`
+和 `value` 为空字符串，`is_global` 为 `false`。备注内容不预填，不参与
+checkpoint 内容校验。
 
 不预填人工选择。当前题集缺少显式 `critical`，导出会在 manifest 中统计此情况；
 `false` 在这里表示没有显式关键项标记，不表示重新评审后认定其不重要。

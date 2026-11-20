@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timezone
 import hashlib
 import html
 import io
@@ -8,6 +9,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 import zipfile
 
@@ -137,13 +139,30 @@ class WorkOrderExportTest(unittest.TestCase):
         self.assertEqual(alignment["judge"]["outcome"], "PRIVATE-LLM-VERDICT")
         self.assertEqual(alignment["runs"]["a"]["raw_model"]["model_id"], "default")
         self.assertEqual(alignment["checkpoint_metadata"]["task-1.t2.c1"]["review_flags"], ["needs_review"])
-        with zipfile.ZipFile(self.out / "work_orders.zip") as archive:
+        self.assertEqual(Path(manifest["zip_path"]), self.out / manifest["zip_name"])
+        self.assertEqual(json.loads((self.out / "manifest.json").read_text()), manifest)
+        with zipfile.ZipFile(manifest["zip_path"]) as archive:
             self.assertNotIn("alignment.jsonl", " ".join(archive.namelist()))
             self.assertEqual(archive.read("package/work_orders.jsonl").decode(), exported)
+
+    def test_include_model_filters_exact_model_without_changing_source(self) -> None:
+        source_before = self.battle_path.read_bytes()
+        other = dict(self.battle, uid="battle-2", model_a="Different", model_b="Third")
+        self.write_battles([self.battle, other])
+        source_after = self.battle_path.read_bytes()
+        manifest = self.export(include_models=("MiniCPM",), dry_run=True)
+        self.assertEqual(manifest["battles"], 1)
+        self.assertEqual(manifest["models"], ["MiniCPM", "Other"])
+        self.assertEqual(manifest["include_models"], ["MiniCPM"])
+        self.assertEqual(manifest["skipped"], {"model_filter": 1})
+        self.assertEqual(self.battle_path.read_bytes(), source_after)
+        self.assertNotEqual(source_before, source_after)
 
     def test_dry_run_checks_without_writes_and_export_is_repeatable(self) -> None:
         preview = self.export(dry_run=True)
         self.assertFalse(self.out.exists())
+        for key in ("zip_name", "zip_path", "packaged_at"):
+            self.assertNotIn(key, preview)
         self.export()
         with self.assertRaisesRegex(ExportError, "already exists"):
             self.export()
@@ -162,7 +181,14 @@ class WorkOrderExportTest(unittest.TestCase):
 
     def test_sample_layout_matches_urls_and_preserves_round_versions(self) -> None:
         base = "https://files.example/trajectory/export"
-        manifest = self.export(layout="sample", asset_base_url=base)
+        utc_now = datetime(2026, 11, 12, 17, 30, 25, tzinfo=timezone.utc)
+        with patch("trajectory_viewer.export_work_orders.datetime", wraps=datetime) as clock:
+            clock.now.side_effect = lambda tz: utc_now.astimezone(tz)
+            manifest = self.export(layout="sample", asset_base_url=base)
+            clock.now.assert_called_once()
+        self.assertEqual(manifest["zip_name"], "20261113_013025.zip")
+        self.assertEqual(manifest["packaged_at"], "2026-11-13T01:30:25+08:00")
+        self.assertEqual(Path(manifest["zip_path"]), self.root / "20261113_013025.zip")
         exported = (self.out / "export.jsonl").read_text()
         order = json.loads(exported)
         self.assertEqual(set(path.name for path in self.out.iterdir()), {"export.jsonl", "task-1", "task-1__battle-1"})
@@ -179,8 +205,8 @@ class WorkOrderExportTest(unittest.TestCase):
         self.assertNotIn("PRIVATE-LLM-VERDICT", exported)
         alignment = json.loads(self.out.with_name("export.alignment.jsonl").read_text())
         self.assertEqual(alignment["judge"]["outcome"], "PRIVATE-LLM-VERDICT")
-        self.assertTrue(self.out.with_name("export.manifest.json").is_file())
-        with zipfile.ZipFile(self.out.with_name("export.zip")) as archive:
+        self.assertEqual(json.loads(self.out.with_name("export.manifest.json").read_text()), manifest)
+        with zipfile.ZipFile(manifest["zip_path"]) as archive:
             expected = {path.relative_to(self.root).as_posix() for path in self.out.rglob("*") if path.is_file()}
             self.assertEqual(set(archive.namelist()), expected)
             self.assertEqual(archive.read("export/export.jsonl").decode(), exported)
@@ -202,7 +228,7 @@ class WorkOrderExportTest(unittest.TestCase):
         for order in orders:
             self.assertFalse((self.out / order["question_id"] / "input").exists())
             self.assertTrue((self.out / order["question_id"] / "a").is_dir())
-        with zipfile.ZipFile(self.out.with_name("export.zip")) as archive:
+        with zipfile.ZipFile(manifest["zip_path"]) as archive:
             inputs = [name for name in archive.namelist() if "/input/" in name]
             self.assertEqual(set(inputs), {"export/task-1/input/initial.txt", "export/task-1/input/later.txt"})
 
@@ -272,12 +298,39 @@ class WorkOrderExportTest(unittest.TestCase):
                 self.export(layout="sample", asset_base_url=base)
         with self.assertRaisesRegex(ExportError, "per-task limit"):
             self.export(per_task_limit=0)
-        companion = self.out.with_name("export.zip")
-        companion.write_bytes(b"existing")
-        with self.assertRaisesRegex(ExportError, "already exists"):
-            self.export(layout="sample", asset_base_url="https://files.example/export")
-        self.assertEqual(companion.read_bytes(), b"existing")
+        utc_now = datetime(2026, 11, 12, 17, 30, 25, tzinfo=timezone.utc)
+        for name in ("export.alignment.jsonl", "export.manifest.json", "20261113_013025.zip"):
+            with self.subTest(existing=name):
+                companion = self.root / name
+                companion.write_bytes(b"existing")
+                with patch("trajectory_viewer.export_work_orders.datetime", wraps=datetime) as clock:
+                    clock.now.side_effect = lambda tz: utc_now.astimezone(tz)
+                    with self.assertRaisesRegex(ExportError, "already exists"):
+                        self.export(layout="sample", asset_base_url="https://files.example/export")
+                self.assertEqual(companion.read_bytes(), b"existing")
+                self.assertFalse(self.out.exists())
+                self.assertFalse(list(self.root.glob(".work-orders-*")))
+                companion.unlink()
+
+    def test_sample_layout_preserves_zip_created_during_packaging(self) -> None:
+        utc_now = datetime(2026, 11, 12, 17, 30, 25, tzinfo=timezone.utc)
+        destination = self.root / "20261113_013025.zip"
+        original_zip_file = zipfile.ZipFile
+
+        def competing_export(*args, **kwargs):
+            destination.write_bytes(b"concurrent export")
+            return original_zip_file(*args, **kwargs)
+
+        with patch("trajectory_viewer.export_work_orders.datetime", wraps=datetime) as clock:
+            clock.now.side_effect = lambda tz: utc_now.astimezone(tz)
+            with patch("trajectory_viewer.export_work_orders.zipfile.ZipFile", side_effect=competing_export):
+                with self.assertRaisesRegex(ExportError, "ZIP output already exists"):
+                    self.export(layout="sample", asset_base_url="https://files.example/export")
+        self.assertEqual(destination.read_bytes(), b"concurrent export")
         self.assertFalse(self.out.exists())
+        self.assertFalse(self.out.with_name("export.alignment.jsonl").exists())
+        self.assertFalse(self.out.with_name("export.manifest.json").exists())
+        self.assertFalse(list(self.root.glob(".work-orders-*")))
 
     def test_literal_backslash_and_percent_filenames_have_distinct_portable_paths(self) -> None:
         names = ["word\\document.xml", "word%5Cdocument.xml"]
@@ -412,9 +465,18 @@ class WorkOrderExportTest(unittest.TestCase):
 
     def test_mapping_defaults_do_not_invent_criticality_and_html_is_escaped(self) -> None:
         checkpoint = self.task["rubrics"]["turns"][1]["checkpoints"][0]
-        label = labels_for([checkpoint])[0]
-        self.assertFalse(label["rubric"]["critical"])
-        self.assertEqual(label["rubric"]["criteria"], {"yes": "correct", "no": "incorrect", "unknown": "no evidence"})
+        single, notes = labels_for([checkpoint])
+        self.assertFalse(single["rubric"]["critical"])
+        self.assertEqual(single["rubric"]["criteria"], {"yes": "correct", "no": "incorrect", "unknown": "no evidence"})
+        self.assertEqual(single["order"], 10)
+        self.assertEqual(notes, {"tag_type": "text_box", "tag_id": "task-1.t2.c1.notes",
+                                 "view_name": "备注", "required": False, "display": "true",
+                                 "order": 11, "default_value_option": "no",
+                                 "default_value": "", "value": "", "is_global": False})
+        self.assertEqual([item["tag_type"] for item in labels_for([checkpoint, checkpoint])],
+                         ["single", "text_box", "single", "text_box"])
+        self.assertEqual([item["order"] for item in labels_for([checkpoint, checkpoint])],
+                         [10, 11, 20, 21])
         self.assertIn("&lt;iframe&gt;", html_document("<iframe>"))
         checkpoint.pop("yes_when")
         with self.assertRaisesRegex(ExportError, "missing a judgment criterion"):
