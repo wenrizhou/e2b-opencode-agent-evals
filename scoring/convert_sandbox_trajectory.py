@@ -9,7 +9,7 @@ diff recorded by sandbox-image/run_task_eval.py.
 Example:
 
     python3 scoring/convert_sandbox_trajectory.py \
-      cluster_download_20260819_155647/successful_5_trajectories_20260819.jsonl \
+      results/cluster_download_20260819_155647/successful_5_trajectories_20260819.jsonl \
       --out-dir scoring/data/sandbox_transcripts/successful_5_20260819
 """
 

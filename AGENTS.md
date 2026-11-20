@@ -97,9 +97,9 @@ evaluation conditions.
 | Evaluation scheduling | `sandbox-image/run_task_eval.py`, `sandbox-image/run_single_turn_eval.py` |
 | Model configuration and relay | `sandbox-image/opencode_runtime_config.py`, `sandbox-image/e2b_model_relay.py` |
 | Scoring and normalization | `scoring/README.md`, `scoring/graders.py`, `scoring/normalize.py`, `scoring/judge.py` |
-| Rubric generation | `scripts/generate_task_rubrics.py`, `rubric_generation_prompt_zh.txt` |
+| Rubric generation | `scripts/generate_task_rubrics.py`, `scripts/rubric_generation_prompt_zh.txt` |
 | Trajectory review and annotations | `trajectory_viewer/README.md`, `trajectory_viewer/server.py`, `trajectory_viewer/annotation_store.py` |
-| Task generation | `extract_scene_samples.py`, `extract_simple_harness_tasks.py`, `build_workspace_harness_tasks_zh.py`, `scripts/` |
+| Task generation | `scripts/extract_scene_samples.py`, `scripts/extract_simple_harness_tasks.py`, `scripts/build_workspace_harness_tasks_zh.py` |
 
 Read the relevant module documentation before changing its workflow. Resolve
 versions, image digests, and task counts from current configuration or run data

@@ -63,7 +63,7 @@ secrets.*.json
 batch_summary_*.json
 successful_*_trajectories*.jsonl
 
-/cluster_download_*/
+/results/
 /trajectories*/
 /sandbox-image/results/
 /scoring/data/batch_runs/

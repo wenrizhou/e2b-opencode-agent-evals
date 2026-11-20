@@ -183,7 +183,7 @@ def audit(xlsx_path: Path) -> Dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--xlsx", default=str(ROOT.parent / "题库扩充-文本agent多轮体感评测202608.xlsx"))
+    ap.add_argument("--xlsx", default=str(ROOT.parent / "fixtures" / "题库扩充-文本agent多轮体感评测202608.xlsx"))
     ap.add_argument("-o", "--output", default="")
     args = ap.parse_args()
 

@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = PROJECT_ROOT / "data" / "03_workspace_tasks"
 OUTPUT = OUTPUT_DIR / "tool_use_data_personal_education_workspace_tasks_zh.jsonl"
 

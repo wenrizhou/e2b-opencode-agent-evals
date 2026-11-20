@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SOURCE = PROJECT_ROOT / "tool_use_data.jsonl"
 OUTPUT_DIR = PROJECT_ROOT / "data" / "01_scene_samples"
 OUTPUT = OUTPUT_DIR / "tool_use_data_personal_education_5_each.jsonl"

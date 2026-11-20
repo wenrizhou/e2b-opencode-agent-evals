@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PROMPT_PATH = PROJECT_ROOT / "rubric_generation_prompt_zh.txt"
+DEFAULT_PROMPT_PATH = Path(__file__).resolve().parent / "rubric_generation_prompt_zh.txt"
 TASK_PLACEHOLDER = "{{task_json}}"
 ALLOWED_DIMENSIONS = {
     "task_fulfillment",

@@ -34,7 +34,7 @@ python3 analyze.py --human ... --human-b ... --machine ... -o data/results/repor
 
 ## 文本多轮题库（逐条 rubric）
 
-`题库扩充-文本agent多轮体感评测202608.xlsx` 是纯文本多轮题库：无工具、无交付物。这条链路**每条数据一套 rubric**，不共用全局断言集。
+`fixtures/题库扩充-文本agent多轮体感评测202608.xlsx` 是纯文本多轮题库：无工具、无交付物。这条链路**每条数据一套 rubric**，不共用全局断言集。
 
 ```bash
 # 1) 导入题库（--only-complete 只取 4 轮齐全的题）

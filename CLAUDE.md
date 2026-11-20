@@ -20,9 +20,9 @@ Key design constraint in `sandbox-image/opencode.json`: `tool_call: true` must b
 
 ### Task data generation
 ```bash
-python3 extract_scene_samples.py          # Extract 5 samples per scene category → data/01_scene_samples/
-python3 extract_simple_harness_tasks.py    # 10 multi-turn tasks (en/zh/funcdex) → data/02_simple_harness/
-python3 build_workspace_harness_tasks_zh.py # 10 file-workspace Chinese tasks → data/03_workspace_tasks/
+python3 scripts/extract_scene_samples.py          # Extract 5 samples per scene category → data/01_scene_samples/
+python3 scripts/extract_simple_harness_tasks.py    # 10 multi-turn tasks (en/zh/funcdex) → data/02_simple_harness/
+python3 scripts/build_workspace_harness_tasks_zh.py # 10 file-workspace Chinese tasks → data/03_workspace_tasks/
 ```
 
 ### Sandbox image (requires Docker + TCR credentials)
@@ -83,7 +83,7 @@ python3 -m unittest discover -s tests -v
 | `scoring/judge.py` | Rule baseline + LLM judge |
 | `scoring/analyze.py` | Inter-rater agreement analysis |
 | `scoring/render.py` | Offline annotation UI (port 8765) |
-| `rubric_generation_prompt_zh.txt` | System prompt for LLM-drafted per-turn rubrics (12 dimensions) |
+| `scripts/rubric_generation_prompt_zh.txt` | System prompt for LLM-drafted per-turn rubrics (12 dimensions) |
 | `trajectory_viewer/server.py` | Dual-trajectory comparison + rubric annotation HTTP server |
 | `scripts/` | Data preprocessing (filter, dedup, label, extract from raw corpus) |
 
@@ -100,7 +100,7 @@ All of `data/` is gitignored. Layout documented in `data/README.md`:
 | `05_sidecar_multiturn` | 29 tasks with binary attachments (PDF, DOCX) |
 | `07_single_turn` | 19 single-turn coding/content tasks |
 
-Tracked at repo root: `funcdex_sandbox_tasks_zh.jsonl`, `funcdex_5_opencode_startup_failed_sandbox_tasks_zh.jsonl`.
+Tracked task fixtures live in `fixtures/`: `funcdex_sandbox_tasks_zh.jsonl`, `funcdex_5_opencode_startup_failed_sandbox_tasks_zh.jsonl`, and `题库扩充-文本agent多轮体感评测202608.xlsx`.
 
 ## Configuration
 
