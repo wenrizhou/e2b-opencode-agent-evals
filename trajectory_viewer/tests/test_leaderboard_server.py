@@ -2,6 +2,8 @@
 
 import http.client
 import importlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -109,6 +111,96 @@ class LeaderboardServerTest(unittest.TestCase):
             result = subprocess.run([sys.executable, str(SCRIPT), "--html", str(path), "--port", "0"],
                                     capture_output=True, text=True, timeout=5)
             self.assertEqual(result.returncode, 2)
+
+    def test_optional_viewer_route_preserves_report_and_forwards_requests(self):
+        class UpstreamHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.respond()
+
+            def do_HEAD(self):
+                self.respond()
+
+            def do_POST(self):
+                self.respond()
+
+            def respond(self):
+                length = int(self.headers.get('Content-Length') or '0')
+                body = json.dumps({
+                    'method': self.command,
+                    'path': self.path,
+                    'body': self.rfile.read(length).decode(),
+                    'cookie': self.headers.get('Cookie'),
+                    'authorization': self.headers.get('Authorization'),
+                }).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Security-Policy', "default-src 'self'")
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(body)
+
+        upstream = ThreadingHTTPServer(('127.0.0.1', 0), UpstreamHandler)
+        proxy = self.module.create_server(
+            self.path, '127.0.0.1', 0, viewer_port=upstream.server_port,
+        )
+        threads = []
+        for server in (upstream, proxy):
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            threads.append(thread)
+        connection = http.client.HTTPConnection(*proxy.server_address, timeout=5)
+        try:
+            connection.request('GET', '/')
+            response = connection.getresponse()
+            self.assertEqual((response.status, response.read()), (200, self.content))
+
+            connection.request('GET', '/trajectories?task=test')
+            response = connection.getresponse()
+            self.assertEqual(response.status, 307)
+            self.assertEqual(response.getheader('Location'), 'trajectories/?task=test')
+            response.read()
+
+            for method, path, body in [
+                ('GET', '/trajectories/', ''),
+                ('GET', '/trajectories/js/api.js?v=2', ''),
+                ('GET', '/trajectories/api/comparison?left=A&right=B', ''),
+                ('POST', '/trajectories/api/reload', '{}'),
+            ]:
+                with self.subTest(method=method, path=path):
+                    connection.request(method, path, body=body, headers={
+                        'Content-Type': 'application/json',
+                        'Cookie': 'platform-session=private',
+                        'Authorization': 'Bearer private',
+                    })
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.getheader('Content-Security-Policy'), "default-src 'self'")
+                    payload = json.loads(response.read())
+                    self.assertEqual(payload['path'], path[len('/trajectories'):])
+                    self.assertEqual(payload['method'], method)
+                    self.assertEqual(payload['body'], body)
+                    self.assertIsNone(payload['cookie'])
+                    self.assertIsNone(payload['authorization'])
+
+            connection.request('HEAD', '/trajectories/index.html')
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertGreater(int(response.getheader('Content-Length')), 0)
+            self.assertEqual(response.read(), b'')
+
+            for path in ('/api/health', '/battles.jsonl', '/trajectories-other/'):
+                connection.request('GET', path)
+                response = connection.getresponse()
+                self.assertEqual(response.status, 404)
+                response.read()
+        finally:
+            connection.close()
+            for server in (proxy, upstream):
+                server.shutdown()
+                server.server_close()
+            for thread in threads:
+                thread.join(timeout=5)
 
 
 if __name__ == "__main__":

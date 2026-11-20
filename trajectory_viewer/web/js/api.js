@@ -1,6 +1,9 @@
 export function appBasePath(pathname = location.pathname) {
-  const match = String(pathname || '').match(/^(.+\/job\/[^/]+\/expose)(?=\/|$)/);
-  return match?.[1] || '';
+  const value = String(pathname || '');
+  const match = value.match(/^(.+\/job\/[^/]+\/expose)(?=\/|$)/);
+  const platformBase = match?.[1] || '';
+  const suffix = value.slice(platformBase.length);
+  return platformBase + (/^\/trajectories(?=\/|$)/.test(suffix) ? '/trajectories' : '');
 }
 
 export function appURL(path, pathname = location.pathname) {

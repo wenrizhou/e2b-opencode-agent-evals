@@ -29,6 +29,14 @@ Optionally add `--report-html PATH/report.html` to serve an analysis report at
 serve `--html`. Only these explicitly selected HTML files are exposed; their
 neighboring report JSON, caches and credentials remain inaccessible.
 
+When the cluster exposes only the leaderboard port, add `--viewer-port 37006`
+to forward `/trajectories/` to a trajectory viewer already running on
+`127.0.0.1:37006`. The root still serves the selected leaderboard HTML.
+For example, the public viewer URL becomes
+`https://cybertron.modelbest.co/beijing/job/ID/expose/trajectories/`.
+The proxy forwards viewer pages, assets, API requests and review submissions;
+platform cookies and authorization headers are not sent to the viewer.
+
 The leaderboard header links to `report.html`, and the report navigation links
 back to `index.html`. Serve both pages with `--report-html` to use these links.
 Relative links preserve an external proxy prefix such as `/beijing/job/ID/expose/`

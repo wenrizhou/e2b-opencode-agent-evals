@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -40,7 +41,16 @@ def _content_encoding(value: str | None) -> str | None:
     return "gzip" if compressed > 0 else None
 
 
-def create_server(html_path: Path, host: str, port: int, *, analysis_path: Path | None = None) -> ThreadingHTTPServer:
+def create_server(
+    html_path: Path,
+    host: str,
+    port: int,
+    *,
+    analysis_path: Path | None = None,
+    viewer_port: int | None = None,
+) -> ThreadingHTTPServer:
+    if viewer_port is not None and (not 1 <= viewer_port <= 65535 or viewer_port == port):
+        raise ValueError("viewer port must be a different port between 1 and 65535")
     report = html_path.expanduser().resolve()
     routes = {route: report for route in ("/", "/index.html", "/leaderboard.html")}
     if analysis_path is not None:
@@ -77,7 +87,65 @@ def create_server(html_path: Path, host: str, port: int, *, analysis_path: Path 
         def do_HEAD(self) -> None:  # noqa: N802
             self.serve_report(head_only=True)
 
+        def do_POST(self) -> None:  # noqa: N802
+            if not self.proxy_viewer():
+                self.send_error(404, "Not found")
+
+        def proxy_viewer(self) -> bool:
+            parsed = urlsplit(self.path)
+            prefix = "/trajectories"
+            if viewer_port is None or not (
+                parsed.path == prefix or parsed.path.startswith(prefix + "/")
+            ):
+                return False
+            if parsed.path == prefix:
+                self.send_response(307)
+                # A relative redirect retains the platform's /job/ID/expose/ prefix.
+                self.send_header("Location", "trajectories/" + ("?" + parsed.query if parsed.query else ""))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return True
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                length = -1
+            if not 0 <= length <= 4_000_000:
+                self.send_error(400, "Invalid request body length")
+                return True
+            request_body = self.rfile.read(length) if length else None
+            upstream_path = parsed.path[len(prefix):]
+            if parsed.query:
+                upstream_path += "?" + parsed.query
+            headers = {}
+            if self.headers.get("Content-Type"):
+                headers["Content-Type"] = self.headers["Content-Type"]
+            connection = HTTPConnection("127.0.0.1", viewer_port, timeout=45)
+            try:
+                connection.request(self.command, upstream_path, body=request_body, headers=headers)
+                response = connection.getresponse()
+                body = response.read()
+                self.send_response(response.status)
+                for name in (
+                    "Content-Type", "Content-Encoding", "Cache-Control", "Vary",
+                    "Content-Security-Policy", "X-Content-Type-Options",
+                    "Referrer-Policy", "X-Frame-Options", "Content-Disposition",
+                ):
+                    value = response.getheader(name)
+                    if value is not None:
+                        self.send_header(name, value)
+                self.send_header("Content-Length", response.getheader("Content-Length", str(len(body))))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+            except (OSError, HTTPException):
+                self.send_error(503, "Trajectory viewer unavailable")
+            finally:
+                connection.close()
+            return True
+
         def serve_report(self, *, head_only: bool = False) -> None:
+            if self.proxy_viewer():
+                return
             encoding = "identity"
             try:
                 path = urlsplit(self.path).path
@@ -115,13 +183,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html", required=True, type=Path, help="exported standalone HTML report")
     parser.add_argument("--report-html", type=Path, help="optional analysis report at /report.html")
+    parser.add_argument("--viewer-port", type=int, help="optional local trajectory viewer port, served at /trajectories/")
     parser.add_argument("--host", default="127.0.0.1", help="listen address; use 0.0.0.0 for cluster ingress")
     parser.add_argument("--port", type=int, default=8766, help="listen port (default: 8766)")
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("port must be between 0 and 65535")
     try:
-        server = create_server(args.html, args.host, args.port, analysis_path=args.report_html)
+        server = create_server(
+            args.html, args.host, args.port,
+            analysis_path=args.report_html, viewer_port=args.viewer_port,
+        )
     except (OSError, ValueError) as exc:
         print(f"Cannot start leaderboard server: {exc}", file=sys.stderr)
         return 2
@@ -131,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Local URL: http://127.0.0.1:{port}/", flush=True)
     if args.report_html:
         print(f"Analysis URL: http://127.0.0.1:{port}/report.html", flush=True)
+    if args.viewer_port:
+        print(f"Trajectory viewer: http://127.0.0.1:{port}/trajectories/", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
