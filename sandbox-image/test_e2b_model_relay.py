@@ -161,10 +161,10 @@ class E2BModelRelayTest(unittest.TestCase):
             "https://router.example/v1/chat/completions?x=1",
         )
 
-    def strict_relay(self):
+    def strict_relay(self, extra_body=None):
         return E2BModelRelay(
             self.relay.sandbox, self.relay.upstream_base_url, "upstream-secret",
-            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+            extra_body=extra_body or {"chat_template_kwargs": {"enable_thinking": False}},
             require_params=True, model_id="candidate", log=lambda _: None,
         )
 
@@ -186,6 +186,40 @@ class E2BModelRelayTest(unittest.TestCase):
         self.assertEqual(request["tool_results"], 1)
         self.assertTrue(request["response"]["sse_done"])
         self.assertNotIn("upstream-secret", json.dumps(audit))
+
+    def test_strict_forwarding_preserves_and_audits_reasoning_effort(self):
+        relay = self.strict_relay({"reasoning_effort": "xhigh"})
+        body = b'{ "model":"candidate", "reasoning_effort":"xhigh", "messages":[{"role":"user","content":"hi"},{"role":"tool","content":"done"}], "stream":true }'
+        response = relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                                  "body_base64": base64.b64encode(body).decode()})
+        self.assertEqual(response["status"], 200)
+        self.assertEqual(self.upstream.last_body, body)
+        request = relay.request_audit()["requests"][0]
+        self.assertTrue(request["parameter_match"])
+        self.assertEqual(request["observed_extra_body"], {"reasoning_effort": "xhigh"})
+        self.assertEqual(request["tool_results"], 1)
+
+    def test_strict_reasoning_effort_mismatch_never_reaches_upstream(self):
+        cases = [
+            {"model": "candidate"},
+            {"model": "candidate", "reasoning_effort": "high"},
+            {"model": "candidate", "reasoning_effort": 1},
+            {"model": "other", "reasoning_effort": "xhigh"},
+        ]
+        for payload in cases:
+            with self.subTest(payload=payload):
+                relay = self.strict_relay({"reasoning_effort": "xhigh"})
+                with self.assertRaises(RequestParameterError):
+                    relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                                   "body_base64": base64.b64encode(json.dumps(payload).encode()).decode()})
+                self.assertFalse(hasattr(self.upstream, "last_body"))
+                self.assertTrue(relay.request_audit()["requests"][0]["rejected"])
+
+        relay = self.strict_relay({"reasoning_effort": "xhigh"})
+        with self.assertRaises(RequestParameterError):
+            relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                           "body_base64": base64.b64encode(b"[]").decode()})
+        self.assertFalse(hasattr(self.upstream, "last_body"))
 
     def test_strict_mismatch_never_reaches_upstream(self):
         cases = [

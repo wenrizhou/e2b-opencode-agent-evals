@@ -40,7 +40,7 @@ python3 arena/gen_trajectories.py --models Qwen3.6-35B-A3B --limit 3 --dry-run
 
 ### 按模型配置思考模式
 
-模型清单中的 `extra_body` 支持可选的嵌套布尔参数：
+模型清单中的 `extra_body` 支持两类可选参数：
 
 ```json
 {
@@ -52,12 +52,23 @@ python3 arena/gen_trajectories.py --models Qwen3.6-35B-A3B --limit 3 --dry-run
 }
 ```
 
-未填写、`null` 或 `{}` 表示不新增或覆盖思考开关，沿用基础配置和模型服务默认行为；显式 `false`
-关闭思考，显式 `true` 开启思考。各模型单独选择，不会统一关闭所有模型的思考。
-当前只接受上述参数和严格布尔值，不接受顶层 `enable_thinking` 或字符串 `"false"`。
-参数会写入选中模型的 OpenCode 原生 `options.chat_template_kwargs`，覆盖首次推理、
-工具结果后的继续推理及后续用户轮。每个 runner 子进程都覆盖自己的参数环境，
-无配置的模型显式使用空对象，避免继承宿主机或其他模型的配置。
+也可以为 OpenAI-compatible 请求配置顶层推理强度：
+
+```json
+{
+  "name": "Qwen3.8-27B-XHigh",
+  "gateway_model_id": "qwen3.8-27b",
+  "extra_body": {"reasoning_effort": "xhigh"}
+}
+```
+
+未填写、`null` 或 `{}` 表示不新增或覆盖这些参数，沿用基础配置和模型服务默认行为。
+`chat_template_kwargs.enable_thinking` 只接受严格布尔值；`reasoning_effort` 只接受
+`minimal`、`low`、`medium`、`high`、`xhigh`。两类参数可按模型单独配置，也可组合使用。
+当前不接受其他 `extra_body` 字段，也不接受顶层 `enable_thinking` 或字符串 `"false"`。
+参数会写入选中模型的 OpenCode 原生 `options.chat_template_kwargs` 或
+`options.reasoningEffort`，覆盖首次推理、工具结果后的继续推理及后续用户轮。每个
+runner 子进程都覆盖自己的参数环境，无配置的模型显式使用空对象，避免继承宿主机或其他模型的配置。
 
 需要在发送前强制检查参数时，使用 relay 和 `--require-model-request-params`：
 
@@ -129,6 +140,23 @@ API 参数和响应可以确认服务的非思考模式，不能证明模型内�
 同一输出目录内如检测到变化，会拒绝续跑，应另开实验目录。可以改变本次选取的模型、
 任务子集和并发，逐步补齐同一版本。未经生成器登记的旧轨迹不会被自动接纳，
 默认目录已有手工试跑数据时，应使用上述新 `--out` 路径。
+
+用户明确要求同一模型重新部署后续跑到原目录时，可显式登记端点变更：
+
+```bash
+EVAL_LLM_BASE_URL=https://new-deployment.example/v1 python3 arena/gen_trajectories.py \
+  --models-file /path/to/models.json --models MODEL \
+  --redeploy-from MODEL=https://previous-deployment.example/v1 \
+  --out /path/to/existing/trajectories
+```
+
+`--redeploy-from` 必须匹配该模型当前登记的旧地址；模型 ID、思考参数、镜像、
+题库、runner 和其他冻结配置仍须完全一致。原 manifest 和轨迹保持不变，地址变更追加到
+`.generation/redeployments/<model>/`，新尝试的 `request.json` 同时记录实际端点。
+重复执行同一命令可续跑，不会重复登记同一变更。仅允许已核对的旧生成器版本迁移到
+本次增加部署登记能力的版本，并在 `.generation/coordinator_versions/` 留下记录；
+这不会放宽 runner 或其他代码指纹检查。相同模型 ID 不足以证明新部署的权重和服务配置
+与历史部署相同，比较结果时仍应说明部署变更。
 
 每个输出目录有独占锁，避免两个调度器重复派发；子进程持有同一锁直到退出。
 Ctrl+C/SIGTERM 停止派发并向在跑的 runner 发送 SIGINT，让其执行原有清理逻辑。

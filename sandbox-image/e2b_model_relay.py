@@ -370,14 +370,32 @@ class E2BModelRelay:
         if method == "POST":
             try:
                 payload = json.loads(body)
-                expected = self.extra_body.get("chat_template_kwargs", {})
+                expected_template = self.extra_body.get("chat_template_kwargs", {})
+                expected_effort = self.extra_body.get("reasoning_effort")
                 actual = payload.get("chat_template_kwargs") if isinstance(payload, dict) else None
-                matched = (isinstance(actual, dict) and all(
-                    type(actual.get(key)) is type(value) and actual.get(key) == value
-                    for key, value in expected.items())) if expected else None
+                matched = True if self.extra_body else None
+                if expected_template:
+                    matched = matched and isinstance(actual, dict) and all(
+                        type(actual.get(key)) is type(value) and actual.get(key) == value
+                        for key, value in expected_template.items())
+                if expected_effort is not None:
+                    actual_effort = payload.get("reasoning_effort") if isinstance(payload, dict) else None
+                    matched = matched and (
+                        isinstance(actual_effort, str) and actual_effort == expected_effort
+                    )
+
+                observed_extra_body: dict[str, Any] = {}
                 if isinstance(actual, dict) and type(actual.get("enable_thinking")) is bool:
-                    self.update_audit(event, observed_extra_body={
-                        "chat_template_kwargs": {"enable_thinking": actual["enable_thinking"]}})
+                    observed_extra_body["chat_template_kwargs"] = {
+                        "enable_thinking": actual["enable_thinking"]
+                    }
+                if (
+                    isinstance(payload, dict)
+                    and isinstance(payload.get("reasoning_effort"), str)
+                ):
+                    observed_extra_body["reasoning_effort"] = payload["reasoning_effort"]
+                if observed_extra_body:
+                    self.update_audit(event, observed_extra_body=observed_extra_body)
                 if isinstance(payload, dict) and isinstance(payload.get("model"), str):
                     messages = payload.get("messages") or []
                     self.update_audit(event, model=payload["model"],

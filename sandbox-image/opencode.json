@@ -5,6 +5,7 @@
   "provider": {
     "openai": {
       "name": "Internal Gateway",
+      "npm": "@ai-sdk/openai-compatible",
       "options": {
         "baseURL": "{env:EVAL_LLM_BASE_URL}",
         "apiKey": "{env:EVAL_LLM_API_KEY}"

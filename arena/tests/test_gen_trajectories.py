@@ -94,10 +94,11 @@ class GenerationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "extra_body"):
             self.plan()
 
-    def test_three_thinking_modes_are_isolated_in_parallel_subprocesses(self):
+    def test_request_parameter_modes_are_isolated_in_parallel_subprocesses(self):
         expected = {
             "NoThink": {"chat_template_kwargs": {"enable_thinking": False}},
             "Think": {"chat_template_kwargs": {"enable_thinking": True}},
+            "XHigh": {"reasoning_effort": "xhigh"},
             "Default": {},
         }
         self.models.write_text(json.dumps({"models": [
@@ -136,12 +137,13 @@ class GenerationTests(unittest.TestCase):
         for body in ([], False, {"chat_template_kwargs": {}},
                      {"chat_template_kwargs": {"enable_thinking": "false"}},
                      {"chat_template_kwargs": {"enable_thinking": 0}},
-                     {"chat_template_kwargs": {"enable_thinking": False, "other": 1}}):
+                     {"chat_template_kwargs": {"enable_thinking": False, "other": 1}},
+                     {"reasoning_effort": "unknown"}, {"reasoning_effort": 1}):
             with self.subTest(body=body):
                 self.models.write_text(json.dumps({"models": [{
                     "name": "Alpha", "gateway_model_id": "api/alpha", "extra_body": body,
                 }]}))
-                with self.assertRaisesRegex(ValueError, "extra_body|chat_template_kwargs"):
+                with self.assertRaisesRegex(ValueError, "extra_body|chat_template_kwargs|reasoning_effort"):
                     self.plan()
 
     def test_strict_request_parameters_require_relay_and_explicit_model_parameters(self):
@@ -326,6 +328,110 @@ class GenerationTests(unittest.TestCase):
         rows = self.gen.execute(self.plan("--models", "Beta"), self.env)
         self.assertEqual({r["model"] for r in rows}, {"Beta"})
         self.assertEqual(len(list((self.out / "Alpha").glob("*.trajectory.json"))), 2)
+
+    def test_endpoint_redeployment_is_explicit_preserves_history_and_skips_old_results(self):
+        first = self.plan("--models", "Alpha", "--limit", "1", "--connection-mode", "direct")
+        old_row = self.gen.execute(first, self.env)[0]
+        frozen = (self.out / ".generation/manifest.json").read_bytes()
+        original = (self.out / "Alpha/generation_manifest.json").read_bytes()
+        trajectory = (self.out / old_row["path"]).read_bytes()
+        new_env = dict(self.env, EVAL_LLM_BASE_URL="https://new.example.invalid/v1")
+        with self.assertRaisesRegex(ValueError, "redeploy-from"):
+            self.gen.execute(first, new_env)
+        before = len(self.event_rows())
+        plan = self.plan("--models", "Alpha", "--connection-mode", "direct",
+                        "--redeploy-from", "Alpha=" + self.env["EVAL_LLM_BASE_URL"])
+        rows = self.gen.execute(plan, new_env)
+        self.assertEqual(len(self.event_rows()), before + 2)
+        self.assertTrue(next(row for row in rows if row["task_id"] == "task-1")["skipped"])
+        self.assertEqual((self.out / ".generation/manifest.json").read_bytes(), frozen)
+        self.assertEqual((self.out / "Alpha/generation_manifest.json").read_bytes(), original)
+        self.assertEqual((self.out / old_row["path"]).read_bytes(), trajectory)
+        history = list((self.out / ".generation/redeployments/Alpha").glob("*.json"))
+        self.assertEqual(len(history), 1)
+        event = json.loads(history[0].read_text())
+        self.assertEqual(event["previous_base_url"], self.env["EVAL_LLM_BASE_URL"])
+        self.assertEqual(event["upstream_base_url"], new_env["EVAL_LLM_BASE_URL"])
+        self.assertTrue(all(row["skipped"] for row in self.gen.execute(plan, new_env)))
+        self.assertEqual(len(list(history[0].parent.glob("*.json"))), 1)
+        self.assertTrue(all(row["skipped"] for row in self.gen.execute(
+            self.plan("--models", "Alpha", "--connection-mode", "direct"), new_env)))
+        with self.assertRaisesRegex(ValueError, "redeploy-from"):
+            self.gen.execute(first, self.env)
+        new_request = json.loads((self.out / next(
+            row for row in rows if row["task_id"] == "task-2")["attempt"] / "request.json").read_text())
+        self.assertEqual(new_request["upstream_base_url"], new_env["EVAL_LLM_BASE_URL"])
+
+    def test_redeployment_cannot_override_model_thinking_runtime_or_task_changes(self):
+        self.gen.execute(self.plan("--models", "Alpha", "--limit", "1"), self.env)
+        new_env = dict(self.env, EVAL_LLM_BASE_URL="https://new.example.invalid/v1")
+        flag = ("--models", "Alpha", "--redeploy-from", "Alpha=" + self.env["EVAL_LLM_BASE_URL"])
+        before = len(self.event_rows())
+        for model_updates in ({"gateway_model_id": "api/other"},
+                              {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}):
+            self.models.write_text(json.dumps({"models": [dict(
+                {"name": "Alpha", "gateway_model_id": "api/alpha"}, **model_updates)]}))
+            with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+                self.gen.execute(self.plan(*flag), new_env)
+        self.set_models([("Alpha", "api/alpha")])
+        with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+            self.gen.execute(self.plan(*flag, "--turn-wait", "600"), new_env)
+        self.tasks.write_text(self.tasks.read_text().replace("Create result.txt", "Changed task"))
+        with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+            self.gen.execute(self.plan(*flag), new_env)
+        self.assertEqual(len(self.event_rows()), before)
+        self.assertEqual(list((self.out / ".generation/redeployments").glob("*/*.json")), [])
+
+    def test_redeployment_validates_old_endpoint_and_selected_models(self):
+        for value in ("Unknown=https://old.invalid/v1", "Alpha=https://user:secret@old.invalid/v1",
+                      "Alpha=https://old.invalid/v1?token=secret", "Alpha=", "Alpha=not-a-url"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.plan("--redeploy-from", value)
+        with self.assertRaisesRegex(ValueError, "existing generation manifest"):
+            self.gen.execute(self.plan("--redeploy-from", "Alpha=https://old.invalid/v1"), self.env)
+        self.gen.execute(self.plan("--models", "Alpha", "--limit", "1"), self.env)
+        with self.assertRaisesRegex(ValueError, "redeploy-from"):
+            self.gen.execute(self.plan("--models", "Alpha", "--redeploy-from", "Alpha=https://wrong.invalid/v1"),
+                             dict(self.env, EVAL_LLM_BASE_URL="https://new.invalid/v1"))
+
+    def test_known_previous_coordinator_can_resume_without_relaxing_other_fingerprints(self):
+        plan = self.plan("--models", "Alpha", "--limit", "1")
+        self.gen.execute(plan, self.env)
+        path = self.out / ".generation/manifest.json"
+        frozen = json.loads(path.read_text())
+        frozen["code_sha256"]["gen_trajectories.py"] = next(iter(self.gen.REDEPLOY_COMPATIBLE_GENERATORS))
+        self.gen.atomic_json(path, frozen)
+        old_bytes = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            self.gen.execute(plan, self.env)
+        new_env = dict(self.env, EVAL_LLM_BASE_URL="https://new.invalid/v1")
+        redeploy = self.plan("--models", "Alpha", "--redeploy-from", "Alpha=" + self.env["EVAL_LLM_BASE_URL"])
+        rows = self.gen.execute(redeploy, new_env)
+        self.assertEqual(path.read_bytes(), old_bytes)
+        self.assertTrue(next(row for row in rows if row["task_id"] == "task-1")["skipped"])
+        self.assertEqual(len(list((self.out / ".generation/coordinator_versions").glob("*.json"))), 1)
+        self.assertTrue(all(row["skipped"] for row in self.gen.execute(
+            self.plan("--models", "Alpha"), new_env)))
+        for key in ("run_task_eval.py", "opencode_runtime_config.py"):
+            changed = json.loads(json.dumps(frozen))
+            changed["code_sha256"][key] = "b" * 64
+            self.gen.atomic_json(path, changed)
+            with self.assertRaisesRegex(ValueError, "manifest"):
+                self.gen.execute(redeploy, new_env)
+        changed = json.loads(json.dumps(frozen))
+        changed["code_sha256"]["gen_trajectories.py"] = "c" * 64
+        self.gen.atomic_json(path, changed)
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            self.gen.execute(redeploy, new_env)
+
+    def test_redeployment_validates_all_models_before_registering_any_change(self):
+        self.gen.execute(self.plan("--limit", "1"), self.env)
+        self.set_models([("Alpha", "api/alpha"), ("Beta", "api/changed")])
+        flag = ("--redeploy-from", "Alpha=" + self.env["EVAL_LLM_BASE_URL"],
+                "--redeploy-from", "Beta=" + self.env["EVAL_LLM_BASE_URL"])
+        with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+            self.gen.execute(self.plan(*flag), dict(self.env, EVAL_LLM_BASE_URL="https://new.invalid/v1"))
+        self.assertEqual(list((self.out / ".generation/redeployments").glob("*/*.json")), [])
 
     def test_redaction_failure_and_wrong_model_are_not_successes(self):
         self.set_models([("Alpha", "api/redaction"), ("Beta", "api/mismatch")])

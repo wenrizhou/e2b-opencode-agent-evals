@@ -39,6 +39,7 @@ class OpenCodeRuntimeConfigTest(unittest.TestCase):
         self.base_config = {
             "provider": {
                 "openai": {
+                    "npm": "@ai-sdk/openai-compatible",
                     "options": {
                         "baseURL": "{env:EVAL_LLM_BASE_URL}",
                         "apiKey": "{env:EVAL_LLM_API_KEY}",
@@ -132,14 +133,32 @@ class OpenCodeRuntimeConfigTest(unittest.TestCase):
     def write_base(self) -> None:
         self.path.write_text(json.dumps(self.base_config), encoding="utf-8")
 
-    def test_extra_body_accepts_only_empty_or_boolean_thinking_switch(self) -> None:
+    def test_extra_body_accepts_only_verified_request_parameters(self) -> None:
         self.assertEqual(normalize_extra_body({}), {})
-        for enabled in (False, True):
-            body = {"chat_template_kwargs": {"enable_thinking": enabled}}
+        valid = (
+            {"chat_template_kwargs": {"enable_thinking": False}},
+            {"chat_template_kwargs": {"enable_thinking": True}},
+            {"reasoning_effort": "xhigh"},
+            {
+                "chat_template_kwargs": {"enable_thinking": False},
+                "reasoning_effort": "high",
+            },
+            {
+                "chat_template_kwargs": {"enable_thinking": True},
+                "temperature": 1,
+                "top_p": 0.95,
+                "top_k": 20,
+                "min_p": 0,
+                "presence_penalty": 0,
+                "repetition_penalty": 1,
+            },
+        )
+        for body in valid:
             actual = normalize_extra_body(body)
             self.assertEqual(actual, body)
             self.assertIsNot(actual, body)
-            self.assertIsNot(actual["chat_template_kwargs"], body["chat_template_kwargs"])
+            if "chat_template_kwargs" in body:
+                self.assertIsNot(actual["chat_template_kwargs"], body["chat_template_kwargs"])
 
         invalid = (
             None, "secret-marker", [], 0, False,
@@ -148,6 +167,18 @@ class OpenCodeRuntimeConfigTest(unittest.TestCase):
             {"chat_template_kwargs": {"enable_thinking": "secret-marker"}},
             {"chat_template_kwargs": {"enable_thinking": 0}},
             {"chat_template_kwargs": {"enable_thinking": False, "secret-marker": True}},
+            {"reasoning_effort": "secret-marker"},
+            {"reasoning_effort": 1},
+            {"reasoning_effort": None},
+            {"reasoning_effort": "xhigh", "secret-marker": True},
+            {"temperature": "1"},
+            {"temperature": True},
+            {"top_p": 1.5},
+            {"top_k": 0},
+            {"top_k": 20.0},
+            {"min_p": -0.1},
+            {"presence_penalty": 3},
+            {"repetition_penalty": 0},
         )
         for body in invalid:
             with self.subTest(body=body), self.assertRaises(ValueError) as raised:
@@ -160,6 +191,28 @@ class OpenCodeRuntimeConfigTest(unittest.TestCase):
         self.assertEqual(
             configured_extra_body({"EVAL_LLM_EXTRA_BODY": '{"chat_template_kwargs":{"enable_thinking":false}}'}),
             {"chat_template_kwargs": {"enable_thinking": False}},
+        )
+        self.assertEqual(
+            configured_extra_body({"EVAL_LLM_EXTRA_BODY": '{"reasoning_effort":"xhigh"}'}),
+            {"reasoning_effort": "xhigh"},
+        )
+        self.assertEqual(
+            configured_extra_body(
+                {
+                    "EVAL_LLM_EXTRA_BODY": (
+                        '{"temperature":1,"top_p":0.95,"top_k":20,'
+                        '"min_p":0,"presence_penalty":0,"repetition_penalty":1}'
+                    )
+                }
+            ),
+            {
+                "temperature": 1,
+                "top_p": 0.95,
+                "top_k": 20,
+                "min_p": 0,
+                "presence_penalty": 0,
+                "repetition_penalty": 1,
+            },
         )
         for raw in ("secret-marker", "null", "[]"):
             with self.subTest(raw=raw), self.assertRaises(ValueError) as raised:
@@ -177,6 +230,34 @@ class OpenCodeRuntimeConfigTest(unittest.TestCase):
             self.assertEqual(model["limit"], self.base_config["provider"]["openai"]["models"][DEFAULT_MODEL_ID]["limit"])
             self.assertNotIn("options", actual["provider"]["openai"]["models"][DEFAULT_MODEL_ID])
             self.assertEqual(actual["model"], actual["small_model"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
+
+    def test_explicit_reasoning_effort_is_native_model_option(self) -> None:
+        original = self.path.read_text(encoding="utf-8")
+        body = {"reasoning_effort": "xhigh"}
+        actual = json.loads(render_runtime_opencode_config(self.path, ROUTER_MODEL_ID, body))
+        model = actual["provider"]["openai"]["models"][ROUTER_MODEL_ID]
+        self.assertEqual(model["options"], {"reasoningEffort": "xhigh"})
+        self.assertTrue(model["tool_call"])
+        self.assertNotIn("options", actual["provider"]["openai"]["models"][DEFAULT_MODEL_ID])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
+
+    def test_explicit_sampling_parameters_are_native_model_options(self) -> None:
+        original = self.path.read_text(encoding="utf-8")
+        body = {
+            "temperature": 1,
+            "top_p": 0.95,
+            "top_k": 20,
+            "min_p": 0,
+            "presence_penalty": 0,
+            "repetition_penalty": 1,
+        }
+        actual = json.loads(render_runtime_opencode_config(self.path, ROUTER_MODEL_ID, body))
+        model = actual["provider"]["openai"]["models"][ROUTER_MODEL_ID]
+        self.assertEqual(model["options"], body)
+        self.assertTrue(model["tool_call"])
+        self.assertNotIn("options", actual["provider"]["openai"]["models"][DEFAULT_MODEL_ID])
+        self.assertEqual(actual["model"], actual["small_model"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), original)
 
     def test_explicit_empty_does_not_inherit_environment_switch(self) -> None:
@@ -198,11 +279,17 @@ class OpenCodeRuntimeConfigTest(unittest.TestCase):
         self.assertEqual(result["options"], {"temperature": 0.2, "chat_template_kwargs": {"custom": "kept", "enable_thinking": False}})
 
     def test_conflicting_provider_variants_and_agents_are_rejected(self) -> None:
-        body = {"chat_template_kwargs": {"enable_thinking": False}}
+        body = {
+            "chat_template_kwargs": {"enable_thinking": False},
+            "reasoning_effort": "xhigh",
+        }
         cases = (
             ("provider", {"chat_template_kwargs": {"enable_thinking": True}}),
+            ("provider", {"reasoningEffort": "high"}),
             ("variant", {"thinking": {"chat_template_kwargs": {"enable_thinking": True}}}),
+            ("variant", {"thinking": {"reasoningEffort": "high"}}),
             ("agent", {"build": {"options": {"chat_template_kwargs": {"enable_thinking": True}}}}),
+            ("agent", {"build": {"options": {"reasoningEffort": "high"}}}),
             ("agent", {"title": {"model": "openai/another-model"}}),
             ("mode", {"build": {"model": "another/model"}}),
         )

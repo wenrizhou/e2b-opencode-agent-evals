@@ -23,7 +23,7 @@ import time
 import uuid
 from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -40,6 +40,9 @@ RUNNER = SANDBOX / "run_task_eval.py"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
 IMAGE_DIGEST = re.compile(r".+@sha256:[a-fA-F0-9]{64}\Z")
 TERMINAL = {"completed", "failed", "redaction_failed", "invalid_output", "runner_error"}
+# This coordinator predates explicit endpoint redeployment. Its runner, runtime
+# configuration and all other experiment fingerprints must still match exactly.
+REDEPLOY_COMPATIBLE_GENERATORS = {"263b4aeadeef23e14ed56f807daa07d764b4c6bda63b5a5e592ea86bfa2b1453"}
 
 
 @dataclass
@@ -57,6 +60,7 @@ class Plan:
     connection_mode: str = "relay"
     smoke_level: str = "env"
     require_model_request_params: bool = False
+    redeploy_from: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Model admission also constructs plans directly rather than using the CLI.
@@ -67,6 +71,10 @@ class Plan:
                 raise ValueError("require-model-request-params requires relay connection mode")
             if any(not model["extra_body"] for model in self.models):
                 raise ValueError("require-model-request-params requires nonempty extra_body for every selected model")
+        if set(self.redeploy_from) - {model["name"] for model in self.models}:
+            raise ValueError("redeploy-from must identify a selected model")
+        for endpoint in self.redeploy_from.values():
+            validate_endpoint(endpoint)
 
 
 def read_json(path: Path) -> Any:
@@ -117,6 +125,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Relay rejects inference requests that omit the configured model parameters")
     parser.add_argument("--retry-failed", action="store_true", help="Explicitly rerun previously failed tasks")
     parser.add_argument("--env-file", action="append", default=[], type=Path)
+    parser.add_argument("--redeploy-from", action="append", default=[], metavar="NAME=OLD_BASE_URL",
+                        help="Record an endpoint-only redeployment and resume in the existing output directory")
     parser.add_argument("--dry-run", action="store_true", help="Print the plan without credentials, SDK imports, or writes")
     return parser.parse_args(argv)
 
@@ -167,6 +177,13 @@ def build_plan(args: argparse.Namespace) -> Plan:
         chosen.append(dict({key: model.get(key) for key in
                             ("name", "source_model", "gateway_model_id", "thinking")},
                            extra_body=extra_body))
+    redeploy_from = {}
+    for value in args.redeploy_from:
+        name, separator, endpoint = value.partition("=")
+        if not separator or name not in selected or name in redeploy_from:
+            raise ValueError("redeploy-from must be unique NAME=OLD_BASE_URL entries for selected models")
+        validate_endpoint(endpoint)
+        redeploy_from[name] = endpoint
     tasks_path = (args.tasks or ROOT / cfg["dataset"]["tasks"]).resolve()
     text = tasks_path.read_text(encoding="utf-8")
     tasks = ([json.loads(line) for line in text.splitlines() if line.strip()]
@@ -192,7 +209,7 @@ def build_plan(args: argparse.Namespace) -> Plan:
     return Plan(chosen, tasks, tasks_path, args.out.resolve(),
                 args.python or cfg["env"]["eval_python"], args.concurrency,
                 args.per_model_concurrency, args.turn_wait, args.retry_failed, args.dry_run,
-                args.connection_mode, args.smoke_level, args.require_model_request_params)
+                args.connection_mode, args.smoke_level, args.require_model_request_params, redeploy_from)
 
 
 def load_environment(extra_files: list[Path]) -> dict[str, str]:
@@ -208,6 +225,13 @@ def load_environment(extra_files: list[Path]) -> dict[str, str]:
     return env
 
 
+def validate_endpoint(endpoint: str) -> None:
+    url = urlsplit(endpoint)
+    if (url.scheme not in ("http", "https") or not url.hostname or url.username or url.password
+            or url.query or url.fragment or any(char.isspace() for char in endpoint)):
+        raise ValueError("model endpoint must be an HTTP(S) URL without credentials or query parameters")
+
+
 def runtime_environment(plan: Plan, env: dict[str, str]) -> dict[str, str]:
     if any(not model["gateway_model_id"] for model in plan.models):
         raise ValueError("fill gateway_model_id for every selected model before running")
@@ -217,9 +241,7 @@ def runtime_environment(plan: Plan, env: dict[str, str]) -> dict[str, str]:
         raise ValueError("missing environment variables: " + ", ".join(missing))
     if not IMAGE_DIGEST.fullmatch(env["EVAL_IMAGE"]):
         raise ValueError("EVAL_IMAGE must be pinned as registry/image@sha256:<digest>")
-    url = urlsplit(env["EVAL_LLM_BASE_URL"])
-    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query or url.fragment:
-        raise ValueError("EVAL_LLM_BASE_URL must be an HTTP(S) endpoint without credentials or query parameters")
+    validate_endpoint(env["EVAL_LLM_BASE_URL"])
     child = dict(env, E2B_MODEL_RELAY="1" if plan.connection_mode == "relay" else "0",
                  KEEP_SANDBOX="0", E2B_VALIDATE_API_KEY="false",
                  OPENCODE_DISABLE_MODELS_FETCH="1", PYTHONUNBUFFERED="1",
@@ -288,6 +310,88 @@ def ensure_manifest(path: Path, expected: dict[str, Any]) -> None:
             raise ValueError("generation manifest/configuration changed; use a new --out directory")
     else:
         atomic_json(path, expected)
+
+
+def prepare_manifests(plan: Plan, env: dict[str, str], expected: dict[str, Any]) -> None:
+    """Validate frozen conditions and append endpoint history under the output lock.
+
+    Original manifests remain unchanged. A redeployment never permits a model,
+    thinking parameter, runner, image, task or other runtime change.
+    """
+    state = plan.out / ".generation"
+    frozen_path = state / "manifest.json"
+    if plan.redeploy_from and not frozen_path.exists():
+        raise ValueError("redeploy-from requires an existing generation manifest")
+    compatibility = None
+    if frozen_path.exists():
+        frozen = read_json(frozen_path)
+        if frozen != expected:
+            old_code = frozen.get("code_sha256", {})
+            old_hash = old_code.get("gen_trajectories.py")
+            new_hash = expected["code_sha256"]["gen_trajectories.py"]
+            compatible = dict(frozen, code_sha256=dict(old_code, **{"gen_trajectories.py": new_hash}))
+            record = {"schema_version": "arena_generator_compatibility.v1",
+                      "frozen_manifest_sha256": file_sha256(frozen_path),
+                      "previous_generator_sha256": old_hash, "generator_sha256": new_hash}
+            path = state / "coordinator_versions" / (new_hash + ".json")
+            registered = path.exists() and read_json(path) == record
+            if (old_hash not in REDEPLOY_COMPATIBLE_GENERATORS or compatible != expected
+                    or not (plan.redeploy_from or registered)):
+                raise ValueError("generation manifest/configuration changed; use a new --out directory")
+            compatibility = (path, record)
+
+    registrations = []
+    changes = []
+    for model in plan.models:
+        path = plan.out / model["name"] / "generation_manifest.json"
+        desired = dict(model, upstream_base_url=env["EVAL_LLM_BASE_URL"])
+        if not path.exists():
+            if model["name"] in plan.redeploy_from:
+                raise ValueError("redeploy-from requires an existing model manifest")
+            if any(path.parent.glob("*.json")):
+                raise ValueError("unmanaged model output exists; use a new --out directory")
+            registrations.append((path, desired))
+            continue
+        original = read_json(path)
+        if dict(original, upstream_base_url=desired["upstream_base_url"]) != desired:
+            raise ValueError("model manifest/configuration changed; use a new --out directory")
+        active = original["upstream_base_url"]
+        last = None
+        history = state / "redeployments" / model["name"]
+        for event_path in sorted(history.glob("*.json")):
+            event = read_json(event_path)
+            if (event.get("schema_version") != "arena_endpoint_redeployment.v1"
+                    or event.get("model") != model["name"]
+                    or event.get("model_manifest_sha256") != file_sha256(path)
+                    or event.get("previous_base_url") != active):
+                raise ValueError("model redeployment history is inconsistent")
+            validate_endpoint(event["upstream_base_url"])
+            active = event["upstream_base_url"]
+            last = event
+        previous = plan.redeploy_from.get(model["name"])
+        if active != desired["upstream_base_url"]:
+            if previous != active:
+                raise ValueError("model endpoint changed; use --redeploy-from NAME=OLD_BASE_URL to record redeployment")
+            changes.append((history / (str(time.time_ns()) + "_" + uuid.uuid4().hex + ".json"), {
+                "schema_version": "arena_endpoint_redeployment.v1", "model": model["name"],
+                "model_manifest_sha256": file_sha256(path),
+                "previous_base_url": active, "upstream_base_url": desired["upstream_base_url"],
+                "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "generator_sha256": expected["code_sha256"]["gen_trajectories.py"],
+            }))
+        elif previous is not None and previous != active and not (
+                last and last["previous_base_url"] == previous):
+            raise ValueError("redeploy-from does not match the registered endpoint history")
+
+    # Every selected model and frozen condition has passed before any writes.
+    if not frozen_path.exists():
+        atomic_json(frozen_path, expected)
+    if compatibility is not None:
+        ensure_manifest(*compatibility)
+    for path, value in registrations:
+        ensure_manifest(path, value)
+    for path, value in changes:
+        atomic_json(path, value)
 
 
 def run_process(command: list[str], env: dict[str, str], stop: threading.Event,
@@ -475,6 +579,7 @@ def run_job(plan: Plan, model: dict[str, Any], task: dict[str, Any],
     attempt.mkdir(parents=True)
     atomic_json(attempt / "request.json", {"model": model["name"], "task_id": task_id,
                                           "extra_body": model["extra_body"],
+                                          "upstream_base_url": env["EVAL_LLM_BASE_URL"],
                                           "require_model_request_params": plan.require_model_request_params,
                                           "started_ns": time.time_ns()})
     child_env = model_environment(plan, env, model)
@@ -498,19 +603,7 @@ def execute(plan: Plan, environment: dict[str, str], *,
     manifest = experiment_manifest(plan, env)
     with output_lock(plan.out) as lock_fd:
         state = plan.out / ".generation"
-        # Validate every selected model before launching any cloud work.
-        for model in plan.models:
-            directory = plan.out / model["name"]
-            if not (directory / "generation_manifest.json").exists() and any(directory.glob("*.json")):
-                raise ValueError("unmanaged model output exists; use a new --out directory")
-            expected = dict(model, upstream_base_url=env["EVAL_LLM_BASE_URL"])
-            path = directory / "generation_manifest.json"
-            if path.exists() and read_json(path) != expected:
-                raise ValueError("model manifest/configuration changed; use a new --out directory")
-        ensure_manifest(state / "manifest.json", manifest)
-        for model in plan.models:
-            ensure_manifest(plan.out / model["name"] / "generation_manifest.json",
-                            dict(model, upstream_base_url=env["EVAL_LLM_BASE_URL"]))
+        prepare_manifests(plan, env, manifest)
         results = []
         queues = {model["name"]: deque() for model in plan.models}
         for task in plan.tasks:
