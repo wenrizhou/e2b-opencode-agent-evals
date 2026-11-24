@@ -107,6 +107,19 @@ def sample_submission(rubric: dict) -> dict:
 
 
 class RubricCatalogTest(unittest.TestCase):
+    def test_top_level_task_id_rubric_file_is_supported(self) -> None:
+        rubric = sample_rubric()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "tasks_with_rubrics.jsonl"
+            path.write_text(
+                json.dumps({"task_id": "review-task", "rubrics": rubric}, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            result = RubricCatalog(path).resolve("review-task", {}, {})
+
+        self.assertEqual(result["status"], "available")
+        self.assertEqual(result["sha256"], rubric_digest(rubric))
+
     def test_external_rubric_is_shared_by_both_runs(self) -> None:
         rubric = sample_rubric()
         with tempfile.TemporaryDirectory() as temp_dir:

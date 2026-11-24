@@ -101,7 +101,11 @@ class RubricCatalog:
         rubrics: dict[str, dict[str, Any]] = {}
         for record in self._records(self.path):
             task = record.get("task")
-            task_id = str(task.get("task_id") or "") if isinstance(task, dict) else ""
+            task_id = (
+                str(task.get("task_id") or "")
+                if isinstance(task, dict)
+                else str(record.get("task_id") or "")
+            )
             rubric = validate_rubric(task_id, record.get("rubrics"))
             previous = rubrics.get(task_id)
             if previous is not None and rubric_digest(previous) != rubric_digest(rubric):
@@ -151,4 +155,3 @@ class RubricCatalog:
             "sha256": rubric_digest(rubric),
             "rubric": rubric,
         }
-
