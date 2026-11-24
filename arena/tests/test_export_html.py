@@ -76,6 +76,28 @@ class HtmlExportTests(unittest.TestCase):
         embedded = html.split('<script id="data" type="application/json">')[1].split('</script>')[0]
         self.assertEqual([m["model"] for m in json.loads(embedded)["models"] if m["is_new"]], ["Beta"])
 
+    def test_new_model_badge_supports_multiple_admissions(self):
+        self.report["metadata"]["run_policy"] = {
+            "incremental_model": "Beta",
+            "incremental_models": ["Alpha", "Beta"],
+            "mark_as_new": True,
+        }
+        data = self.data()
+        self.assertEqual([m["model"] for m in data["models"] if m["is_new"]], ["Alpha", "Beta"])
+        embedded = self.exporter.render_html(data).split(
+            '<script id="data" type="application/json">')[1].split('</script>')[0]
+        self.assertEqual([m["model"] for m in json.loads(embedded)["models"] if m["is_new"]],
+                         ["Alpha", "Beta"])
+
+    def test_new_model_badge_remains_after_regular_admission(self):
+        self.report["metadata"]["run_policy"] = {
+            "incremental_model": "Beta",
+            "incremental_models": ["Alpha"],
+            "mark_as_new": False,
+        }
+        data = self.data()
+        self.assertEqual([m["model"] for m in data["models"] if m["is_new"]], ["Alpha"])
+
     def test_inconsistent_report_rejected(self):
         for key, value in [("N_vote_i", 6), ("model", "Other")]:
             with self.subTest(key=key):

@@ -31,15 +31,17 @@ A versus B and B versus A count separately, matching the text-Arena report.
 The default metric is decisive win rate. This display count does not duplicate
 battles in the scoring pool.
 
-For a board produced by `add_model.py`, `metadata.run_policy.incremental_model`
-identifies the model admitted in that version. Its name is followed by a purple
-`新` badge in the leaderboard table. The exporter derives this display marker
-without changing model identifiers, ratings or sorting. Re-exporting the same
-leaderboard preserves it; older boards without admission metadata have no badge.
-Set `mark_as_new: false` in the admission spec to display an ordinary participant.
-The exporter honors `metadata.run_policy.mark_as_new` while retaining
-`incremental_model` as admission provenance. The model still contributes to all
-ratings, matrix cells, diagnostics, behavior metrics and dimension analyses.
+For a board produced by `add_model.py`, `metadata.run_policy.incremental_models`
+identifies all models admitted as new in that version. Their names are followed
+by purple `新` badges in the leaderboard table. The exporter derives these
+display markers without changing model identifiers, ratings or sorting.
+Re-exporting the same leaderboard preserves them. Older boards without the
+plural field fall back to `incremental_model` and honor `mark_as_new` for that
+single model. Set `mark_as_new: false` in the admission spec to display the
+current model as an ordinary participant without removing prior badges.
+`incremental_model` still records the latest admission, and that model
+contributes to all ratings, matrix cells, diagnostics, behavior metrics and
+dimension analyses.
 Set `generate_report: false` to finish admission without a standalone model
 report; the leaderboard then omits the report link, including on later exports.
 The model-diagnostics picker initially selects this newly admitted model;

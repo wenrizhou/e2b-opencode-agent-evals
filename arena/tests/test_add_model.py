@@ -375,6 +375,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertIn("behavior_metrics", page)
         embedded = page.split('<script id="data" type="application/json">')[1].split('</script>')[0]
         self.assertEqual([m["model"] for m in json.loads(embedded)["models"] if m["is_new"]], ["New"])
+        self.assertEqual(admission.read(self.out / "leaderboard/leaderboard.json")["metadata"]["run_policy"]["incremental_models"], ["New"])
         report = admission.read(self.out / "model_report/report.json")
         self.assertFalse(report["new_model_demo"])
         self.assertEqual(report["analysis_generation"]["status"], "complete")
@@ -387,6 +388,74 @@ class AdmissionTests(unittest.TestCase):
         self.assertTrue(all(call["cfg"]["endpoint"] == "https://report.invalid/v1/messages" for call in self.report_calls))
         self.assertEqual(admission.read(self.out / "pipeline.json")["endpoint_sha256"]["report"],
                          admission.metrics.digest(b"https://report.invalid/v1/messages"))
+
+    def test_sequential_admissions_keep_previous_badges_for_regular_participant(self):
+        think = "MiniCPM5-Think"
+        nothink = "MiniCPM5-NoThink"
+        shared_model_id = "MiniCPM5-checkpoint"
+        # The starting baseline's singular field describes a historical
+        # admission; only the two newly admitted modes should receive badges.
+        diagnostics_path = self.root / "diagnostics.json"
+        diagnostics = admission.read(diagnostics_path)
+        diagnostics["policy"].update(incremental_model="B", mark_as_new=True)
+        diagnostics_path.write_text(json.dumps(diagnostics))
+        original_battles = self.battles_path.read_bytes()
+        self.spec.update(mark_as_new=True, generate_report=False, trajectory_dir=think)
+        self.spec.pop("report_analysis")
+        self.spec["model"].update(name=think, model_id=shared_model_id)
+        for name in (think, nothink):
+            directory = self.root / name
+            directory.mkdir()
+            for task in self.tasks:
+                self.run_file(directory, shared_model_id, task)
+        self.spec_path.write_text(json.dumps(self.spec))
+        with self.mocks():
+            self.assertEqual(admission.execute(self.plan(), True), 0)
+        first_board_path = self.out / "leaderboard/leaderboard.json"
+        first_board = first_board_path.read_bytes()
+        first_policy = json.loads(first_board)["metadata"]["run_policy"]
+        self.assertEqual(first_policy["incremental_models"], [think])
+
+        self.spec.update(baseline_report_spec=str(self.out / "baseline_spec.json"),
+                         trajectory_dir=nothink)
+        self.spec["model"].update(name=nothink)
+        self.spec_path = self.root / "nothink.json"
+        self.spec_path.write_text(json.dumps(self.spec))
+        next_out = self.root / "nothink_output"
+        with self.mocks():
+            self.assertEqual(admission.execute(admission.prepare(self.spec_path, next_out), True), 0)
+        policy = admission.read(next_out / "leaderboard/leaderboard.json")["metadata"]["run_policy"]
+        self.assertEqual(policy["incremental_model"], nothink)
+        self.assertEqual(policy["incremental_models"], [think, nothink])
+        page = (next_out / "leaderboard/leaderboard.html").read_text()
+        data = json.loads(page.split('<script id="data" type="application/json">')[1].split('</script>')[0])
+        self.assertEqual({m["model"] for m in data["models"] if m["is_new"]}, {think, nothink})
+        self.assertEqual({m["model"] for m in data["models"]}, {"A", "B", think, nothink})
+
+        regular = "Regular"
+        directory = self.root / regular
+        directory.mkdir()
+        for task in self.tasks:
+            self.run_file(directory, regular, task)
+        self.spec.update(baseline_report_spec=str(next_out / "baseline_spec.json"),
+                         trajectory_dir=regular, mark_as_new=False)
+        self.spec["model"].update(name=regular, model_id=regular)
+        self.spec_path = self.root / "regular.json"
+        self.spec_path.write_text(json.dumps(self.spec))
+        regular_out = self.root / "regular_output"
+        with self.mocks():
+            self.assertEqual(admission.execute(admission.prepare(self.spec_path, regular_out), True), 0)
+        policy = admission.read(regular_out / "leaderboard/leaderboard.json")["metadata"]["run_policy"]
+        self.assertEqual(policy["incremental_model"], regular)
+        self.assertFalse(policy["mark_as_new"])
+        self.assertEqual(policy["incremental_models"], [think, nothink])
+        page = (regular_out / "leaderboard/leaderboard.html").read_text()
+        data = json.loads(page.split('<script id="data" type="application/json">')[1].split('</script>')[0])
+        self.assertEqual({m["model"] for m in data["models"] if m["is_new"]}, {think, nothink})
+        self.assertEqual({m["model"] for m in data["models"]}, {"A", "B", think, nothink, regular})
+        self.assertEqual(first_board_path.read_bytes(), first_board)
+        self.assertEqual(self.battles_path.read_bytes(), original_battles)
+        self.assertEqual(self.report_calls, [])
 
     def test_first_timeout_stays_in_main_board_and_retry_is_separate(self):
         directory = self.root / "New"

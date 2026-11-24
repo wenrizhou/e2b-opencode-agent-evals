@@ -57,14 +57,23 @@ def build_data(report: dict, paths: list[Path], *, version: str, label: str) -> 
             opponent_sum[i] += rows[j]["r_i"]
     models = []
     policy = meta.get("run_policy", {})
-    new_model = policy.get("incremental_model") if policy.get("mark_as_new", True) else None
+    # The accumulated badge list already accounts for each admission's flag.
+    # Only legacy reports need the flag when deriving a badge from provenance.
+    if "incremental_models" in policy:
+        configured = policy["incremental_models"]
+        if not isinstance(configured, list) or any(not isinstance(name, str) or not name for name in configured):
+            raise ValueError("run_policy.incremental_models must be a non-empty-name list")
+    else:
+        legacy_model = policy.get("incremental_model") if policy.get("mark_as_new", True) else None
+        configured = [legacy_model] if legacy_model else []
+    new_models = set(configured)
     for i, row in enumerate(rows):
         if row["N_vote_i"] != sum(totals[i]):
             raise ValueError("leaderboard vote count does not match battle pool")
         if not math.isfinite(row["r_i"]):
             raise ValueError("non-finite leaderboard rating")
         wr, decisive = rates(totals[i])
-        models.append({**row, "is_new": row["model"] == new_model, "outcomes": totals[i], "winrate": wr,
+        models.append({**row, "is_new": row["model"] in new_models, "outcomes": totals[i], "winrate": wr,
                        "decisive_winrate": decisive,
                        "opponent_rating": opponent_sum[i] / sum(totals[i])})
     outcomes = Counter(r["outcome"] for r in pool.records)

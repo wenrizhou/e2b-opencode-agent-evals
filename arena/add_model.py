@@ -465,8 +465,17 @@ def leaderboard(plan):
         raise ValueError("merged battle pool does not cover the full model roster")
     policy = copy.deepcopy(plan["policy"])
     policy["notes"] = [*policy.get("notes", []), "Incremental model admission; old battles reused, all BT ratings refitted."]
-    policy["incremental_model"] = plan["spec"]["model"]["name"]
-    policy["mark_as_new"] = plan["spec"].get("mark_as_new", True)
+    # The legacy singular field describes a historical admission, not a list
+    # of badges to carry forward from the starting baseline.
+    previous_new = policy.get("incremental_models", [])
+    if not isinstance(previous_new, list) or any(not isinstance(name, str) or not name for name in previous_new):
+        raise ValueError("run_policy.incremental_models must be a non-empty-name list")
+    current_name = plan["spec"]["model"]["name"]
+    mark_as_new = plan["spec"].get("mark_as_new", True)
+    additions = [current_name] if mark_as_new else []
+    policy["incremental_models"] = list(dict.fromkeys([*previous_new, *additions]))
+    policy["incremental_model"] = current_name
+    policy["mark_as_new"] = mark_as_new
     policy["generate_report"] = plan["spec"].get("generate_report", True)
     policy["incremental_schedule"] = dict(selection="all opponent/task combinations in sorted order", slots="alternating A/B per opponent")
     policy["new_model_runtime"] = dict(image=plan["runtime"]["EVAL_IMAGE"], opencode_version=plan["opencode_version"],

@@ -446,9 +446,10 @@ function initDiagnostics(){
   $('mpick').innerHTML=M.map(m=>`<button data-model="${esc(m.model)}" aria-pressed="false">${m.rawRank_i}. ${esc(m.model)}</button>`).join('');
   $('mpick').querySelectorAll('button').forEach(b=>b.onclick=()=>drawDiag(b.dataset.model));
   const a=H.battle_audit,p=H.policy;
+  const admittedModels=[...new Set([...(p.incremental_models||[]),p.incremental_model].filter(Boolean))];
   $('diag-policy').innerHTML=`<p><b>统计分母。</b>每个模型在 ${H.task_count} 道范围任务中有终态结果的首次300秒运行数；缺失不算成功或失败。每任务只计一次终止错误。各指标越低越好，按精确比例排名；模型等权中位数，不把全部模型任务混合计算。</p>
   <p><b>主榜一致性。</b>主榜与体检采用同一运行清单。总榜保留原有已调度组合：相同完成轨迹复用裁判判定，首次超时沿用自动判负/双方都不好规则；其他异常跳过总榜但进入体检。完成状态不保证答案质量。</p>
-  ${p.incremental_model?`<p><b>新增模型。</b>${esc(p.incremental_model)} 加入本版本；复用已有模型的对战结果，补入新增模型对战后，对全部模型重新联合拟合评分。</p>`:a?`<p><b>本次重建。</b>保留 ${a.retained||0} 场，改用首次结果分流 ${a.rerouted||0} 场；排除题目 ${a.excluded_task||0} 场，其他失败跳过 ${a.non_timeout_failure||0} 场，缺运行 ${a.missing_run||0} 场，需重新裁判未纳入 ${a.needs_judge||0} 场。没有新增模型运行或裁判请求。</p>`:''}
+  ${admittedModels.length?`<p><b>新增模型。</b>${esc(admittedModels.join('、'))} 加入本版本；复用已有模型的对战结果，补入新增模型对战后，对全部模型重新联合拟合评分。</p>`:a?`<p><b>本次重建。</b>保留 ${a.retained||0} 场，改用首次结果分流 ${a.rerouted||0} 场；排除题目 ${a.excluded_task||0} 场，其他失败跳过 ${a.non_timeout_failure||0} 场，缺运行 ${a.missing_run||0} 场，需重新裁判未纳入 ${a.needs_judge||0} 场。没有新增模型运行或裁判请求。</p>`:''}
   <p><b>排除任务。</b>${Object.entries(p.excluded_tasks).map(([k,v])=>esc(k)+'：'+esc(v)).join('<br>')||'无'}</p>
   <p><b>待核查任务。</b>${Object.entries(p.flagged_tasks).map(([k,v])=>esc(k)+'：'+esc(v)).join('<br>')||'无'}</p>
   ${p.notes.map(n=>`<p>${esc(n)}</p>`).join('')}
