@@ -4,7 +4,7 @@
 
 | 组件 | 版本 | 用途 | 许可证 |
 |---|---:|---|---|
-| Marked | 18.0.10 | 将 Assistant Markdown 解析为 HTML | MIT |
+| Marked | 18.0.10 | 将 Assistant 回复及文件 Markdown 解析为 HTML | MIT |
 | DOMPurify | 3.4.14 | 清理解析后的 HTML，阻止脚本注入 | Apache-2.0 / MPL-2.0 |
 
 许可证原文分别保存在：

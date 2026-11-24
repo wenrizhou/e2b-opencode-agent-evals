@@ -25,6 +25,15 @@ function formatWarnings(payload) {
   return `<div class="diff-format-warnings"><div class="diff-format-warning-slot">${left ? `<div class="format-warning">${esc(left)}</div>` : ''}</div><div class="diff-format-warning-slot">${right ? `<div class="format-warning">${esc(right)}</div>` : ''}</div></div>`;
 }
 
+function markdownPreviews(payload, options) {
+  if (!/\.(md|markdown)$/i.test(options.path)) return '';
+  const links = [['left', 'before'], ['right', 'after']].filter(([side]) => payload[side].exists).map(([side, version]) => {
+    const params = new URLSearchParams({type: 'preview', run: options.run, turn: options.turn, path: options.path, version});
+    return `<a class="ghost-button" href="${esc(appURL(`/file.html?${params}`))}">预览${esc(payload.labels[side])} ↗</a>`;
+  }).join('');
+  return links ? `<nav class="file-preview-toolbar" aria-label="Markdown 文件预览">${links}</nav>` : '';
+}
+
 export async function renderSideBySideDiff(container, options) {
   if (!container) return;
   container.innerHTML = '<div class="diff-viewer"><div class="unavailable">正在计算文件差异…</div></div>';
@@ -32,7 +41,7 @@ export async function renderSideBySideDiff(container, options) {
 
   try {
     const payload = await fetchJSON(apiURL('/api/file/diff', params));
-    container.innerHTML = `<section class="diff-viewer"><header class="diff-head"><div><div class="file-viewer-title">${esc(options.path)}</div></div>${options.full ? '' : `<a class="primary-button" href="${esc(fullDiffURL(options))}">完整查看 ↗</a>`}</header><div class="diff-grid-head"><div>${esc(payload.labels.left)}</div><div>${esc(payload.labels.right)}</div></div><div class="diff-scroll${options.full ? ' full' : ''}" data-diff-body></div></section>`;
+    container.innerHTML = `<section class="diff-viewer"><header class="diff-head"><div><div class="file-viewer-title">${esc(options.path)}</div></div>${options.full ? '' : `<a class="primary-button" href="${esc(fullDiffURL(options))}">完整查看 ↗</a>`}</header>${markdownPreviews(payload, options)}<div class="diff-grid-head"><div>${esc(payload.labels.left)}</div><div>${esc(payload.labels.right)}</div></div><div class="diff-scroll${options.full ? ' full' : ''}" data-diff-body></div></section>`;
     const body = container.querySelector('[data-diff-body]');
 
     if (payload.textual) {

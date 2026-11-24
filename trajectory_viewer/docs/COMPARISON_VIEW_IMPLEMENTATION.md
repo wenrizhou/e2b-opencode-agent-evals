@@ -66,8 +66,8 @@ python3 server.py --data \
 - `comparison-page.js`：任务、运行、轮次选择以及主页面状态。
 - `annotation-state.js`：保存未确认的逐项选择、完整度和提交数据。
 - `rubric-review.js`：双侧 Checklist、证据、单轮与整体判定 UI。
-- `markdown-renderer.js`：解析 Assistant Markdown、清理 HTML 并加固外部链接。
-- `file-viewer.js`：页面内滚动预览和按需分段加载。
+- `markdown-renderer.js`：解析 Assistant 回复及文件 Markdown、清理 HTML 并加固外部链接。
+- `file-viewer.js`：页面内滚动预览和按需分段加载，Markdown 默认渲染并可切换源码。
 - `diff-viewer.js`：单个模型修改前/后的左右对照。
 - `file-page.js`：独立完整文件页面。
 
@@ -162,9 +162,9 @@ GET  /api/file/diff?mode=cross&left=<run_id>&right=<run_id>&turn=<n>&path=<same_
 - 所有逻辑路径拒绝绝对路径和 `..`；
 - 文件只从当前运行允许的 task_assets、snapshots 和 artifacts 中解析；
 - SVG 作为文本返回，不执行脚本；
-- 文件预览中的 HTML、Markdown 和代码均以转义文本展示；
-- Assistant Markdown 先由 Marked 解析，再由 DOMPurify 按标签白名单清理；
-- Assistant 回复不允许图片、脚本、样式、表单、嵌入页面或事件属性；
+- 文件预览中的 HTML、SVG 和代码均以转义文本展示；
+- Assistant 回复和 Markdown 文件预览先由 Marked 解析，再由 DOMPurify 按标签白名单清理；
+- Markdown 渲染不允许图片、脚本、样式、表单、嵌入页面或事件属性；
 - 文件原始内容接口保持只读；
 - 标注输出路径由服务启动参数限定，前端不能选择任意写入路径；
 - 服务端限制标注请求体大小，并重新校验全部 checkpoint ID、选择值和 Rubric 哈希。

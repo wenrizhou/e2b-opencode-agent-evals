@@ -97,6 +97,7 @@ run-b/
 - 两个 Assistant 最终回复以安全 Markdown 富文本并排展示，不做红绿差异着色；
 - 本轮输入文件只展示一次，不检查两侧输入是否一致；
 - 页面内滚动查看输入文件、新增文件和修改文件；
+- Markdown 文件默认渲染标题、列表、表格和代码块，可切换查看源码；
 - 点击“完整查看”进入独立文件页面；
 - 文件结果分别展示每个模型本轮自己的 before/after；
 - 新增、修改、删除文件均有明确状态；
@@ -158,6 +159,15 @@ run-b/
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+Markdown 文件的真实浏览器回归测试为 `tests/test_file_preview_browser.py`。已有 Playwright
+和本地 Chromium 的开发环境可执行：
+
+```bash
+VIEWER_TEST_CHROMIUM=/path/to/chromium python3 -m unittest tests.test_file_preview_browser -v
+```
+
+未配置时这些浏览器测试会跳过，查看器运行本身不需要这些依赖。
 
 ## 命令参数
 
