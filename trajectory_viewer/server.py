@@ -25,6 +25,12 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 try:
     from .annotation_store import AnnotationError, AnnotationStore, comparison_identity, public_annotation
+    from .battle_results import (
+        BattleResultCatalog,
+        BattleResultError,
+        HumanAnnotationCatalog,
+        HumanAnnotationError,
+    )
     from .browse import TRAJECTORY_SCHEMA, build_browse_items
     from .comparison import build_comparison, build_run_view, build_task_groups
     from .file_access import FileResolutionError, FileResolver
@@ -35,6 +41,12 @@ try:
     from .task_catalog import TaskCatalog, TaskCatalogError
 except ImportError:  # Support ``python3 server.py`` from trajectory_viewer/.
     from annotation_store import AnnotationError, AnnotationStore, comparison_identity, public_annotation
+    from battle_results import (
+        BattleResultCatalog,
+        BattleResultError,
+        HumanAnnotationCatalog,
+        HumanAnnotationError,
+    )
     from browse import TRAJECTORY_SCHEMA, build_browse_items
     from comparison import build_comparison, build_run_view, build_task_groups
     from file_access import FileResolutionError, FileResolver
@@ -402,6 +414,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
     web_root: Path = DEFAULT_WEB_ROOT
     rubric_catalog: RubricCatalog | None = None
     annotation_store: AnnotationStore | None = None
+    battle_result_catalog: BattleResultCatalog | None = None
+    human_annotation_catalog: HumanAnnotationCatalog | None = None
     task_catalog: TaskCatalog | None = None
 
     def log_message(self, fmt: str, *args: Any) -> None:
@@ -534,6 +548,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._tasks().load()
                 self._rubrics().load()
                 self._annotations().refresh()
+                if self.battle_result_catalog is not None:
+                    self.battle_result_catalog.load()
+                if self.human_annotation_catalog is not None:
+                    self.human_annotation_catalog.load()
             except Exception as exc:  # noqa: BLE001
                 return self._json(500, {"ok": False, "error": str(exc)})
             listing = self._browse_listing()
@@ -625,6 +643,33 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 for turn in payload["turns"]:
                     turn["rubric"] = rubric_turns[turn["idx"]]
         payload["rubric"] = rubric_payload
+
+        if self.battle_result_catalog is None:
+            payload["battle_results"] = {
+                "status": "missing",
+                "message": "当前查看器没有配置人评/机评对战结果文件。",
+                "battles": [],
+            }
+        else:
+            payload["battle_results"] = self.battle_result_catalog.resolve(
+                payload["task_id"], left.record, right.record
+            )
+
+        if self.human_annotation_catalog is None:
+            payload["human_annotations"] = {
+                "status": "missing",
+                "available_count": 0,
+                "total_count": len(payload.get("battle_results", {}).get("battles", [])),
+                "battles": [],
+                "message": "当前查看器没有配置历史人评明细文件。",
+            }
+        else:
+            battles = payload.get("battle_results", {}).get("battles", [])
+            payload["human_annotations"] = self.human_annotation_catalog.resolve_many(
+                payload["task_id"],
+                [battle.get("uid") for battle in battles],
+                [not battle.get("same_direction", True) for battle in battles],
+            )
 
         left_entry = self.store.get(left.run_id)
         right_entry = self.store.get(right.run_id)
@@ -988,6 +1033,17 @@ def parse_args() -> argparse.Namespace:
         help="append-only JSONL output for confirmed trajectory comparison reviews",
     )
     parser.add_argument(
+        "--battle-results",
+        type=Path,
+        help="JSONL containing normalized human/machine battle outcomes keyed by session.id",
+    )
+    parser.add_argument(
+        "--human-annotations",
+        nargs="+",
+        type=Path,
+        help="one or more human annotation exports; later files replace duplicate rows",
+    )
+    parser.add_argument(
         "--scan-interval",
         default=5.0,
         type=float,
@@ -1013,7 +1069,17 @@ def main() -> int:
             rubric_path = DEFAULT_PROJECT_RUBRIC_PATH
         rubric_catalog = RubricCatalog(rubric_path)
         annotation_store = AnnotationStore(args.annotations)
-    except (OSError, ValueError, RubricError, AnnotationError, TaskCatalogError) as exc:
+        battle_result_catalog = BattleResultCatalog(args.battle_results)
+        human_annotation_catalog = HumanAnnotationCatalog(args.human_annotations)
+    except (
+        OSError,
+        ValueError,
+        RubricError,
+        AnnotationError,
+        BattleResultError,
+        HumanAnnotationError,
+        TaskCatalogError,
+    ) as exc:
         print(f"Unable to load trajectory or review data: {exc}")
         return 2
 
@@ -1026,6 +1092,8 @@ def main() -> int:
     ViewerHandler.web_root = web_root
     ViewerHandler.rubric_catalog = rubric_catalog
     ViewerHandler.annotation_store = annotation_store
+    ViewerHandler.battle_result_catalog = battle_result_catalog
+    ViewerHandler.human_annotation_catalog = human_annotation_catalog
     ViewerHandler.task_catalog = task_catalog
     try:
         server = ViewerHTTPServer((args.host, args.port), ViewerHandler)
@@ -1049,6 +1117,10 @@ def main() -> int:
     else:
         print("  rubrics=embedded trajectory records, when available")
     print(f"  annotations={annotation_store.path}")
+    if human_annotation_catalog.paths:
+        print(f"  human_annotations={', '.join(str(path) for path in human_annotation_catalog.paths)}")
+    else:
+        print("  human_annotations=not configured")
     print("Press Ctrl+C to stop.")
 
     if args.open:

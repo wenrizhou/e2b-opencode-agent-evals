@@ -163,6 +163,20 @@ function fileResults(turn) {
   return `<section class="section-block"><div class="section-head"><h2 class="section-title">文件结果</h2></div><div class="changes-grid">${changePanel('left', '运行 A', state.comparison.left, turn.changes.left, state.leftChange)}${changePanel('right', '运行 B', state.comparison.right, turn.changes.right, state.rightChange)}</div></section>`;
 }
 
+function battleResultsSection(comparison) {
+  const payload = comparison.battle_results || {};
+  if (payload.status !== 'available' || !payload.battles?.length) {
+    return `<section class="section-block battle-results-block"><div class="section-head"><h2 class="section-title">本场人评 / 机评结果</h2></div><div class="panel battle-results-unavailable">${esc(payload.message || '没有匹配到这两条轨迹的对战结果。')}</div></section>`;
+  }
+  return `<section class="section-block battle-results-block"><div class="section-head"><div><h2 class="section-title">本场人评 / 机评结果</h2><div class="section-note">按 task_id 和两条轨迹的 session.id 匹配</div></div><span class="battle-count">${payload.battles.length} 场匹配记录</span></div><div class="battle-results-list">${payload.battles.map(battle => {
+    const reason = String(battle.machine_reason || '').trim();
+    const judgeModel = String(battle.machine_judge_model || '').trim();
+    const reasonA = String(battle.canonical_model_a || battle.model_a || '未记录');
+    const reasonB = String(battle.canonical_model_b || battle.model_b || '未记录');
+    return `<article class="battle-result-card"><div class="battle-result-meta"><span>对战 #${esc(String(battle.index ?? ''))}</span><span>UID ${esc(String(battle.uid ?? ''))}</span><span>判定器：${esc(String(battle.machine_decided_by || '未记录'))}</span></div><div class="battle-result-grid"><div><div class="battle-result-label">人评</div><strong>${esc(battle.human_label || '未记录')}</strong></div><div><div class="battle-result-label">机评</div><strong>${esc(battle.machine_label || '未记录')}</strong></div><div><div class="battle-result-label">一致性</div><strong class="${battle.exact_match ? 'battle-match' : 'battle-mismatch'}">${battle.exact_match ? '完全一致' : (battle.coarse_match ? '粗一致' : '不一致')}</strong></div></div>${reason ? `<details class="battle-reason"><summary><span>机评理由</span><span class="battle-reason-meta">${esc(judgeModel ? `裁判 ${judgeModel}` : '裁判未记录')} · 理由中 A = ${esc(reasonA)}，B = ${esc(reasonB)}</span></summary><p class="battle-reason-text">${esc(reason)}</p></details>` : ''}</article>`;
+  }).join('')}</div></section>`;
+}
+
 function renderComparison() {
   const comparison = state.comparison;
   const turn = currentTurn();
@@ -171,7 +185,7 @@ function renderComparison() {
   const root = byId('comparison-root');
   byId('page-status').hidden = true;
   root.hidden = false;
-  root.innerHTML = `<header class="comparison-head"><div><h1>双轨迹对比</h1><div class="task-id">${esc(comparison.task_id)}</div></div><span class="align-state">${comparison.aligned ? '✓ 轮次已对齐' : '⚠ 存在未对齐轮次'}</span></header><div class="run-grid">${runCard('left', comparison.left, task.runs)}${runCard('right', comparison.right, task.runs)}</div><div class="turn-row"><span class="turn-label">轮次</span>${comparison.turns.map(item => `<button class="turn-button ${item.idx === state.turn ? 'active' : ''}" data-turn="${item.idx}">第 ${item.idx} 轮</button>`).join('')}</div><section class="query-card"><div class="eyebrow">共享 User Query</div><div class="query-text">${esc(turn.user_query)}</div></section><div class="assistant-grid"><section class="assistant-card"><div class="eyebrow">运行 A · Assistant</div><div class="assistant-text" id="assistant-left-text"></div></section><section class="assistant-card"><div class="eyebrow">运行 B · Assistant</div><div class="assistant-text" id="assistant-right-text"></div></section></div>${inputSection(turn)}${fileResults(turn)}<div id="rubric-review-slot"></div>`;
+  root.innerHTML = `<header class="comparison-head"><div><h1>双轨迹对比</h1><div class="task-id">${esc(comparison.task_id)}</div></div><span class="align-state">${comparison.aligned ? '✓ 轮次已对齐' : '⚠ 存在未对齐轮次'}</span></header><div class="run-grid">${runCard('left', comparison.left, task.runs)}${runCard('right', comparison.right, task.runs)}</div>${battleResultsSection(comparison)}<div class="turn-row"><span class="turn-label">轮次</span>${comparison.turns.map(item => `<button class="turn-button ${item.idx === state.turn ? 'active' : ''}" data-turn="${item.idx}">第 ${item.idx} 轮</button>`).join('')}</div><section class="query-card"><div class="eyebrow">共享 User Query</div><div class="query-text">${esc(turn.user_query)}</div></section><div class="assistant-grid"><section class="assistant-card"><div class="eyebrow">运行 A · Assistant</div><div class="assistant-text" id="assistant-left-text"></div></section><section class="assistant-card"><div class="eyebrow">运行 B · Assistant</div><div class="assistant-text" id="assistant-right-text"></div></section></div>${inputSection(turn)}${fileResults(turn)}<div id="rubric-review-slot"></div>`;
   renderMarkdown(byId('assistant-left-text'), turn.assistant.left || '本轮没有采集到 Assistant 最终回复');
   renderMarkdown(byId('assistant-right-text'), turn.assistant.right || '本轮没有采集到 Assistant 最终回复');
   renderRubricReview(byId('rubric-review-slot'), {comparison, turn, draft: state.reviewDraft});

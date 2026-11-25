@@ -10,6 +10,13 @@ const VERDICT_LABELS = {
   both_good: 'A、B 都好',
   both_bad: 'A、B 都不好',
 };
+const HUMAN_RESULT_LABELS = {yes: '是（Yes）', no: '否（No）', unknown: '无法判断（Unknown）'};
+const HUMAN_HISTORY_VERDICTS = {
+  a_better: 'A 更好',
+  b_better: 'B 更好',
+  both_good: 'A、B 都好',
+  both_bad: 'A、B 都不好',
+};
 
 function jsonText(value) {
   if (value === null || value === undefined || value === '') return '未记录';
@@ -74,6 +81,44 @@ function rubricStatusMarkup(comparison, draft) {
   return `<span class="review-state confirmed">✓ 已确认 · r${draft.confirmed_revision}</span>`;
 }
 
+function historicalHumanSide(side, model, checkpoints, humanTurn) {
+  const recorded = new Map((humanTurn?.sides?.[side] || []).map(item => [item.checkpoint_id, item]));
+  return `<section class="human-history-side ${side === 'b' ? 'run-right' : 'run-left'}">
+    <header><strong>运行 ${side.toUpperCase()} · ${esc(model)}</strong><span>人评 Rubric 结果</span></header>
+    <div class="human-history-checkpoints">${checkpoints.map(checkpoint => {
+      const item = recorded.get(checkpoint.id);
+      const result = item?.result || '';
+      return `<article class="human-history-checkpoint">
+        <div class="human-history-question"><span class="dimension-badge">${esc(checkpoint.dimension || 'general')}</span>${esc(checkpoint.question)}</div>
+        <div class="human-history-result ${result ? `result-${result}` : 'result-missing'}">${esc(HUMAN_RESULT_LABELS[result] || '未记录')}</div>
+        ${item?.note ? `<div class="human-history-note">备注：${esc(item.note)}</div>` : ''}
+      </article>`;
+    }).join('')}</div>
+  </section>`;
+}
+
+function historicalHumanMarkup(comparison, turn) {
+  const payload = comparison.human_annotations || {};
+  const battle = (payload.battles || []).find(item => item.status === 'available' || item.status === 'overall_only' || item.status === 'partial');
+  if (!battle || battle.status !== 'available') {
+    const message = battle?.message || payload.message || '当前对战没有已导入的逐轮、逐 Rubric 人评结果。';
+    return `<section class="human-history-block"><div class="section-head"><div><h3 class="human-history-title">历史人评 Rubric 结果</h3><div class="section-note">只读显示已保存的人评；不会把缺失结果当成 Unknown。</div></div><span class="human-history-status">${esc(battle?.overall ? '仅有整场结论' : '无逐项记录')}</span></div><div class="panel human-history-unavailable">${esc(message)}</div></section>`;
+  }
+  const humanTurn = (battle.turns || []).find(item => Number(item.turn_index) === Number(turn.idx));
+  if (!humanTurn) {
+    return `<section class="human-history-block"><div class="section-head"><div><h3 class="human-history-title">历史人评 Rubric 结果</h3><div class="section-note">第 ${esc(String(turn.idx))} 轮</div></div><span class="human-history-status">未记录本轮</span></div><div class="panel human-history-unavailable">历史人评文件没有保存这一轮的逐项 Rubric 结果。</div></section>`;
+  }
+  const rubricTurn = turn.rubric;
+  const checkpoints = rubricTurn?.checkpoints || [];
+  const recordedCount = ['a', 'b'].reduce((sum, side) => sum + (humanTurn.sides?.[side] || []).length, 0);
+  const expectedCount = checkpoints.length * 2;
+  return `<section class="human-history-block">
+    <div class="section-head"><div><h3 class="human-history-title">历史人评 Rubric 结果</h3><div class="section-note">第 ${esc(String(turn.idx))} 轮 · 只读显示导入的人评记录</div></div><span class="human-history-status">${recordedCount}/${expectedCount} 项已记录</span></div>
+    <div class="human-history-verdict"><span>本轮人评结论</span><strong>${esc(HUMAN_HISTORY_VERDICTS[humanTurn.verdict] || '未记录')}</strong>${humanTurn.notes?.length ? `<div class="human-history-note">${humanTurn.notes.map(note => esc(note)).join('<br>')}</div>` : ''}</div>
+    <div class="human-history-grid">${historicalHumanSide('a', comparison.left.model_id, checkpoints, humanTurn)}${historicalHumanSide('b', comparison.right.model_id, checkpoints, humanTurn)}</div>
+  </section>`;
+}
+
 export function renderRubricReview(container, {comparison, turn, draft}) {
   if (!container) return;
   const openedEvidence = new Set([...container.querySelectorAll('[data-evidence-side][open]')].map(node => node.dataset.evidenceSide));
@@ -96,6 +141,7 @@ export function renderRubricReview(container, {comparison, turn, draft}) {
     <div class="section-head"><div><h2 class="section-title">本轮 Rubric Checklist</h2><div class="section-note">同一检查项分别判断运行 A 和运行 B；所有选择均可修改。</div></div>${rubricStatusMarkup(comparison, draft)}</div>
     <div class="rubric-progress"><span>本轮检查项 ${progress.selected}/${progress.total}</span><span>${progress.verdict ? '已选择单轮判定' : '尚未选择单轮判定'}</span></div>
     <div class="evidence-grid">${evidenceMarkup('left', turn.evidence?.left, comparison.left, turn.idx)}${evidenceMarkup('right', turn.evidence?.right, comparison.right, turn.idx)}</div>
+    ${historicalHumanMarkup(comparison, turn)}
     <div class="rubric-grid">
       <section class="rubric-side run-left"><header><div><strong>运行 A Checklist</strong><span>${esc(comparison.left.model_id)}</span></div></header>${rubricTurn.checkpoints.map(item => checkpointCard(turn.idx, item, 'a', target.choices[item.id].a)).join('')}</section>
       <section class="rubric-side run-right"><header><div><strong>运行 B Checklist</strong><span>${esc(comparison.right.model_id)}</span></div></header>${rubricTurn.checkpoints.map(item => checkpointCard(turn.idx, item, 'b', target.choices[item.id].b)).join('')}</section>
@@ -148,4 +194,3 @@ export function handleEvidenceFileClick(button, comparison, turn) {
   renderEvidenceFile(details, comparison, turn.idx, side, button.dataset.evidencePath, version, kind);
   return true;
 }
-
