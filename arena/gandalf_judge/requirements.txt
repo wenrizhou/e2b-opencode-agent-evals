@@ -1,0 +1,10 @@
+# Build-time dependencies for the live worker.  Versions mirror the
+# gandalf-the-grader 1.1.0 lock used during integration; install these in a
+# dedicated judge image, never from the evaluation runtime.
+gandalf-the-grader==1.1.0
+Jinja2==3.1.6
+litellm==1.105.0
+openhands-sdk==1.54.0
+openhands-tools==1.54.0
+Pillow==12.3.0
+pydantic==2.14.1
