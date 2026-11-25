@@ -73,6 +73,11 @@ from credential_redaction import (  # shared with host-side metric judging
 TIMEOUT_RETRY_TURN_WAIT_SECONDS = 600
 
 
+def timeout_retry_turn_wait_seconds() -> int:
+    """Return the retry timeout, allowing this experiment to raise it to 1200s."""
+    return int(os.getenv("OPENCODE_RETRY_TURN_WAIT", str(TIMEOUT_RETRY_TURN_WAIT_SECONDS)))
+
+
 def write_sanitized_json(path: Path, value: Any) -> Any:
     """强制脱敏后写 JSON；失败时只落一个不含原文的安全占位文件。"""
     try:
@@ -932,6 +937,7 @@ def run_one_task(
     session: Optional[Dict[str, Any]] = None
     session_id: Optional[str] = None
     turn_logs: List[Dict[str, Any]] = []
+    turn_timings: List[Dict[str, Any]] = []
     logged_message_ids: set[str] = set()
     baseline_hashes: Dict[str, str] = {}
     current_workspace_hashes: Dict[str, str] = {}
@@ -1046,18 +1052,31 @@ def run_one_task(
             logger.block(f"TURN {idx} USER_MESSAGE", msg)
             messages_before = fetch_messages(sbx, base, session_id)
             before_ids = {message_id(item) for item in messages_before if message_id(item)}
-            t0 = time.time()
-            send_turn(
-                sbx,
-                base,
-                workdir,
-                session_id,
-                idx,
-                msg,
-                model_id,
-                turn_wait_s,
+            turn_started = time.monotonic()
+            try:
+                send_turn(
+                    sbx,
+                    base,
+                    workdir,
+                    session_id,
+                    idx,
+                    msg,
+                    model_id,
+                    turn_wait_s,
+                )
+            except BaseException:
+                turn_timings.append(
+                    {
+                        "idx": idx,
+                        "elapsed_s": round(time.monotonic() - turn_started, 2),
+                        "status": "failed",
+                    }
+                )
+                raise
+            elapsed = time.monotonic() - turn_started
+            turn_timings.append(
+                {"idx": idx, "elapsed_s": round(elapsed, 2), "status": "completed"}
             )
-            elapsed = time.time() - t0
             messages_after = fetch_messages(sbx, base, session_id)
             new_messages = [
                 item
@@ -1167,6 +1186,7 @@ def run_one_task(
             },
             "session": session,
             "turn_logs": turn_logs,
+            "turn_timings": turn_timings,
             "messages": messages,
             "tool_usage": tool_usage,
             "artifact_storage": "project_relative_paths",
@@ -1282,6 +1302,7 @@ def run_one_task(
             },
             "session": session,
             "completed_turns": turn_logs,
+            "turn_timings": turn_timings,
             "partial_messages": partial_messages,
             "tool_usage": tool_usage,
             "artifact_storage": "project_relative_paths",
@@ -1363,7 +1384,7 @@ def run_task_with_timeout_retry(
         safe_print(
             f"[RETRY] {task.get('task_id')} 首次运行在 turn={exc.current_turn} "
             f"触发 EXIT:124；整题重跑，每轮超时改为 "
-            f"{TIMEOUT_RETRY_TURN_WAIT_SECONDS} 秒"
+            f"{timeout_retry_turn_wait_seconds()} 秒"
         )
         safe_print(f"        first_failure_json={exc.failure_path}")
         safe_print(f"        first_run_log={exc.log_path}")
@@ -1372,7 +1393,7 @@ def run_task_with_timeout_retry(
         task,
         out_dir=out_dir,
         force=force,
-        turn_wait_s=TIMEOUT_RETRY_TURN_WAIT_SECONDS,
+        turn_wait_s=timeout_retry_turn_wait_seconds(),
         keep_sandbox=keep_sandbox,
         run_attempt=1,
     )
@@ -1399,7 +1420,10 @@ def main() -> int:
         "--turn-wait",
         type=int,
         default=int(os.getenv("OPENCODE_TURN_WAIT", "300")),
-        help="首次运行每一轮 agent 最长等待秒数（默认 300；超时重跑固定为 600）",
+        help=(
+            "首次运行每一轮 agent 最长等待秒数（默认 300；"
+            "重试超时可由 OPENCODE_RETRY_TURN_WAIT 覆盖）"
+        ),
     )
     args = ap.parse_args()
 

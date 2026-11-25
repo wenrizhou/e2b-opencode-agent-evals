@@ -686,7 +686,9 @@ def generate(plan, live):
         python = str((plan["spec_path"].parent / python).absolute())
     gen_plan = generation.Plan([dict(name=model["name"], source_model=model["name"], gateway_model_id=model["model_id"], thinking=None)],
         list(plan["tasks"].values()), plan["task_path"], out / "trajectories", python,
-        int(spec.get("concurrency", 1)), int(spec.get("concurrency", 1)), 300, False, False, model.get("connection_mode", "direct"), "full")
+        int(spec.get("concurrency", 1)), int(spec.get("concurrency", 1)), 300,
+        generation.DEFAULT_RETRY_TURN_WAIT_SECONDS, False, False,
+        model.get("connection_mode", "direct"), "full")
     stop = threading.Event()
     previous = {sig: signal.signal(sig, lambda *_: stop.set()) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:

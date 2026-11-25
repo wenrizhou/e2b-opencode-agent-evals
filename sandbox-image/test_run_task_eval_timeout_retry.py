@@ -87,6 +87,29 @@ class RunTaskEvalTimeoutRetryTest(unittest.TestCase):
         self.assertEqual(run_one_task.call_args_list[1].kwargs["turn_wait_s"], 600)
         self.assertEqual(run_one_task.call_args_list[1].kwargs["run_attempt"], 1)
 
+    def test_timeout_retry_can_be_raised_through_environment(self) -> None:
+        first_failure = task_failure(timed_out=True)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with (
+                patch.dict(os.environ, {"OPENCODE_RETRY_TURN_WAIT": "1200"}),
+                patch.object(
+                    target,
+                    "run_one_task",
+                    side_effect=[first_failure, {"path": "retry.trajectory.json"}],
+                ) as run_one_task,
+            ):
+                _, attempts = target.run_task_with_timeout_retry(
+                    {"task_id": "task-1"},
+                    out_dir=Path(temp_dir),
+                    force=False,
+                    initial_turn_wait_s=600,
+                    keep_sandbox=False,
+                )
+
+        self.assertEqual(attempts, 2)
+        self.assertEqual(run_one_task.call_args_list[0].kwargs["turn_wait_s"], 600)
+        self.assertEqual(run_one_task.call_args_list[1].kwargs["turn_wait_s"], 1200)
+
     def test_non_timeout_failure_is_not_retried(self) -> None:
         failure = task_failure(timed_out=False)
         with (

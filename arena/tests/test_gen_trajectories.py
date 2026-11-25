@@ -133,6 +133,41 @@ class GenerationTests(unittest.TestCase):
         changed = self.gen.execute(self.plan("--limit", "1", "--out", str(self.root / "new-out")), self.env)
         self.assertEqual(changed[0]["status"], "completed")
 
+    def test_timeout_budgets_use_defaults_and_are_recorded_in_manifest(self):
+        plan = self.plan("--limit", "1")
+        self.assertEqual(plan.turn_wait, 300)
+        self.assertEqual(plan.retry_turn_wait, 600)
+        child = self.gen.runtime_environment(plan, self.env)
+        self.assertEqual(child["OPENCODE_RETRY_TURN_WAIT"], "600")
+        manifest = self.gen.experiment_manifest(plan, child)
+        self.assertEqual(manifest["turn_wait"], 300)
+        self.assertEqual(manifest["retry_turn_wait"], 600)
+
+    def test_custom_timeout_budget_is_forwarded_and_frozen(self):
+        plan = self.plan("--limit", "1", "--turn-wait", "450", "--retry-turn-wait", "1200")
+        child = self.gen.runtime_environment(plan, self.env)
+        self.assertEqual(child["OPENCODE_RETRY_TURN_WAIT"], "1200")
+        manifest = self.gen.experiment_manifest(plan, child)
+        self.assertEqual(manifest["turn_wait"], 450)
+        self.assertEqual(manifest["retry_turn_wait"], 1200)
+        self.gen.execute(plan, self.env)
+        with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+            self.gen.execute(self.plan("--limit", "1", "--turn-wait", "450", "--retry-turn-wait", "600"), self.env)
+        new_out = self.root / "custom-budget-out"
+        changed = self.gen.execute(
+            self.plan("--limit", "1", "--out", str(new_out), "--turn-wait", "450", "--retry-turn-wait", "600"),
+            self.env,
+        )
+        self.assertEqual(changed[0]["status"], "completed")
+
+    def test_timeout_budgets_must_be_positive(self):
+        for option in ("--turn-wait", "--retry-turn-wait"):
+            with self.subTest(option=option):
+                with self.assertRaisesRegex(ValueError, "positive"):
+                    self.plan(option, "0")
+                with self.assertRaisesRegex(ValueError, "positive"):
+                    self.plan(option, "-1")
+
     def test_invalid_thinking_parameter_shapes_are_rejected(self):
         for body in ([], False, {"chat_template_kwargs": {}},
                      {"chat_template_kwargs": {"enable_thinking": "false"}},

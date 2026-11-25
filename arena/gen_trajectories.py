@@ -40,6 +40,8 @@ RUNNER = SANDBOX / "run_task_eval.py"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
 IMAGE_DIGEST = re.compile(r".+@sha256:[a-fA-F0-9]{64}\Z")
 TERMINAL = {"completed", "failed", "redaction_failed", "invalid_output", "runner_error"}
+DEFAULT_TURN_WAIT_SECONDS = 300
+DEFAULT_RETRY_TURN_WAIT_SECONDS = 600
 # This coordinator predates explicit endpoint redeployment. Its runner, runtime
 # configuration and all other experiment fingerprints must still match exactly.
 REDEPLOY_COMPATIBLE_GENERATORS = {"263b4aeadeef23e14ed56f807daa07d764b4c6bda63b5a5e592ea86bfa2b1453"}
@@ -55,6 +57,7 @@ class Plan:
     concurrency: int
     per_model_concurrency: int
     turn_wait: int
+    retry_turn_wait: int
     retry_failed: bool
     dry_run: bool
     connection_mode: str = "relay"
@@ -118,7 +121,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--python", help="Interpreter with e2b and python-dotenv installed")
     parser.add_argument("--concurrency", type=int, default=1, help="Maximum simultaneous task sandboxes")
     parser.add_argument("--per-model-concurrency", type=int, default=1)
-    parser.add_argument("--turn-wait", type=int, default=300, help="Initial per-turn timeout; runner retry stays unchanged")
+    parser.add_argument("--turn-wait", type=int, default=DEFAULT_TURN_WAIT_SECONDS,
+                        help="Initial per-turn timeout (default: 300 seconds)")
+    parser.add_argument(
+        "--retry-turn-wait",
+        type=int,
+        default=int(os.getenv("OPENCODE_RETRY_TURN_WAIT", str(DEFAULT_RETRY_TURN_WAIT_SECONDS))),
+        help="Per-turn timeout for the one whole-task timeout retry (default: 600 seconds)",
+    )
     parser.add_argument("--connection-mode", choices=("relay", "direct"), default="relay")
     parser.add_argument("--smoke-level", choices=("env", "full"), default="env")
     parser.add_argument("--require-model-request-params", action="store_true",
@@ -140,8 +150,8 @@ def build_plan(args: argparse.Namespace) -> Plan:
                 cfg[key].update(value)
             else:
                 cfg[key] = value
-    if min(args.concurrency, args.per_model_concurrency, args.turn_wait) < 1:
-        raise ValueError("concurrency and turn-wait must be positive")
+    if min(args.concurrency, args.per_model_concurrency, args.turn_wait, args.retry_turn_wait) < 1:
+        raise ValueError("concurrency, turn-wait and retry-turn-wait must be positive")
     if min(args.limit, args.offset) < 0:
         raise ValueError("limit and offset must be nonnegative")
     if args.require_model_request_params and args.connection_mode != "relay":
@@ -208,7 +218,8 @@ def build_plan(args: argparse.Namespace) -> Plan:
         raise ValueError("no tasks selected")
     return Plan(chosen, tasks, tasks_path, args.out.resolve(),
                 args.python or cfg["env"]["eval_python"], args.concurrency,
-                args.per_model_concurrency, args.turn_wait, args.retry_failed, args.dry_run,
+                args.per_model_concurrency, args.turn_wait, args.retry_turn_wait,
+                args.retry_failed, args.dry_run,
                 args.connection_mode, args.smoke_level, args.require_model_request_params, redeploy_from)
 
 
@@ -245,6 +256,7 @@ def runtime_environment(plan: Plan, env: dict[str, str]) -> dict[str, str]:
     child = dict(env, E2B_MODEL_RELAY="1" if plan.connection_mode == "relay" else "0",
                  KEEP_SANDBOX="0", E2B_VALIDATE_API_KEY="false",
                  OPENCODE_DISABLE_MODELS_FETCH="1", PYTHONUNBUFFERED="1",
+                 OPENCODE_RETRY_TURN_WAIT=str(plan.retry_turn_wait),
                  EVAL_LLM_REQUIRE_REQUEST_PARAMS="1" if plan.require_model_request_params else "0",
                  EVAL_LLM_EXTRA_BODY="{}")
     return child
@@ -289,7 +301,8 @@ def experiment_manifest(plan: Plan, env: dict[str, str]) -> dict[str, Any]:
     )}
     return {"schema_version": "arena_generation.v1", "tasks_sha256": file_sha256(plan.tasks_path),
             "attachments_sha256": assets, "code_sha256": {p.name: file_sha256(p) for p in code_paths},
-            "runtime": settings, "turn_wait": plan.turn_wait, "python": plan.python,
+            "runtime": settings, "turn_wait": plan.turn_wait,
+            "retry_turn_wait": plan.retry_turn_wait, "python": plan.python,
             "retry_policy": "existing run_task_with_timeout_retry; no batch-level automatic retry"}
 
 
@@ -580,6 +593,8 @@ def run_job(plan: Plan, model: dict[str, Any], task: dict[str, Any],
     atomic_json(attempt / "request.json", {"model": model["name"], "task_id": task_id,
                                           "extra_body": model["extra_body"],
                                           "upstream_base_url": env["EVAL_LLM_BASE_URL"],
+                                          "turn_wait": plan.turn_wait,
+                                          "retry_turn_wait": plan.retry_turn_wait,
                                           "require_model_request_params": plan.require_model_request_params,
                                           "started_ns": time.time_ns()})
     child_env = model_environment(plan, env, model)
