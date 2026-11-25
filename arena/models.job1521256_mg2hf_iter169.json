@@ -1,0 +1,13 @@
+{
+  "_comment": "JOB_1521256 mg2hf iter_000169 router inventory for separate 137-task and 126-task trajectory generation runs.",
+  "models": [
+    {
+      "name": "JOB1521256-mg2hf-iter169",
+      "source_model": "JOB1521256-mg2hf-iter169",
+      "gateway_model_id": "/beijing_ceph/user/xiaoruhang/exps/opd/JOB_1521256_mg2hf/JOB_1521256.iter_000169.opd.C15_mopd_1109_22tch_fv_pg_rkl_bs1024_s200_cp4.mg2hf",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "_comment": "Qwen3.8-27B llm-center API inventory with explicit xhigh reasoning effort for separate 137-task and 126-task trajectory generation runs.",
+  "models": [
+    {
+      "name": "Qwen3.8-27B-XHigh",
+      "source_model": "Qwen3.8-27B",
+      "gateway_model_id": "qwen3.8-27b",
+      "thinking": "xhigh",
+      "extra_body": {
+        "reasoning_effort": "xhigh"
+      },
+      "admission": null
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "_comment": "Gemma-4-26B-A4B-it router configuration with thinking enabled and explicit sampling parameters.",
+  "models": [
+    {
+      "name": "gemma-4-26B-A4B-it-think-sampling",
+      "source_model": "gemma-4-26B-A4B-it",
+      "gateway_model_id": "/user/linbiyuan/models/gemma-4-26B-A4B-it",
+      "thinking": true,
+      "extra_body": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64
+      },
+      "admission": null
+    }
+  ]
+}

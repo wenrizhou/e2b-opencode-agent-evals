@@ -1,0 +1,77 @@
+{
+  "_comment": "Nine non-MiniCPM5 leaderboard models for the 263-task extension. Only Qwen3.6-35B-A3B and Qwen3.6-27B currently map to router model IDs; the other entries remain preserved for later availability.",
+  "models": [
+    {
+      "name": "Ling-3.0-tiny",
+      "source_model": "Ling-3.0-tiny",
+      "gateway_model_id": "Ling-3.0-tiny",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    },
+    {
+      "name": "Qwen3.5-9B",
+      "source_model": "Qwen3.5-9B",
+      "gateway_model_id": "Qwen3.5-9B",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    },
+    {
+      "name": "Qwen3.5-35B-A3B",
+      "source_model": "Qwen3.5-35B-A3B",
+      "gateway_model_id": "Qwen3.5-35B-A3B",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    },
+    {
+      "name": "Qwen3.6-27B",
+      "source_model": "Qwen3.6-27B",
+      "gateway_model_id": "/user/linbiyuan/models/Qwen3.6-27B",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    },
+    {
+      "name": "Qwen3.6-35B-A3B",
+      "source_model": "Qwen3.6-35B-A3B",
+      "gateway_model_id": "/user/linbiyuan/models/Qwen3.6-35B-A3B",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    },
+    {
+      "name": "gemma-4-12B-it",
+      "source_model": "gemma-4-12B-it",
+      "gateway_model_id": "gemma-4-12B-it",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    },
+    {
+      "name": "gemma-4-26B-A4B-it",
+      "source_model": "gemma-4-26B-A4B-it",
+      "gateway_model_id": "gemma-4-26B-A4B-it",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    },
+    {
+      "name": "gemma-4-31B-it",
+      "source_model": "gemma-4-31B-it",
+      "gateway_model_id": "gemma-4-31B-it",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    },
+    {
+      "name": "gpt-oss-20b",
+      "source_model": "gpt-oss-20b",
+      "gateway_model_id": "gpt-oss-20b",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    }
+  ]
+}

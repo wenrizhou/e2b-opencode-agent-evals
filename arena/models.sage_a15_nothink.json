@@ -1,0 +1,17 @@
+{
+  "_comment": "Sage-A1.5 no-think inventory for separate 137-task and 126-task trajectory generation runs.",
+  "models": [
+    {
+      "name": "Sage-A1.5-nothink",
+      "source_model": "Sage-A1.5",
+      "gateway_model_id": "/user/linbiyuan/models/Sage-A1.5",
+      "thinking": null,
+      "extra_body": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      },
+      "admission": null
+    }
+  ]
+}

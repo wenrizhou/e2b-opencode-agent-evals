@@ -1,0 +1,20 @@
+{
+  "_comment": "LFM2.5-24B-A2B router configuration with thinking enabled and explicit sampling parameters.",
+  "models": [
+    {
+      "name": "LFM2.5-24B-A2B-think-sampling",
+      "source_model": "LFM2.5-24B-A2B",
+      "gateway_model_id": "/user/linbiyuan/models/LFM2.5-24B-A2B",
+      "thinking": true,
+      "extra_body": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "temperature": 0.1,
+        "top_k": 50,
+        "repetition_penalty": 1.05
+      },
+      "admission": null
+    }
+  ]
+}

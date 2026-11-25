@@ -1,0 +1,20 @@
+{
+  "_comment": "MiniCPM5 与 job1616654-iter164 为同一模型，使用新 API 地址和显式思考参数。",
+  "models": [
+    {
+      "name": "MiniCPM5-15B-A2.5B-1113-think-sampling",
+      "source_model": "/user/zhangjinqian/exps/opd/job_1616654_mg2hf/job_1616654.iter_000164.opd.C15_mopd_1113_23tch_single_hs_mg_bs1024_s180.mg2hf",
+      "gateway_model_id": "MiniCPM5-15B-A2.5B-1113",
+      "thinking": true,
+      "extra_body": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "temperature": 1,
+        "top_p": 0.95,
+        "repetition_penalty": 1.05
+      },
+      "admission": null
+    }
+  ]
+}

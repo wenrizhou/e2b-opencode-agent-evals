@@ -1,0 +1,13 @@
+{
+  "_comment": "Single-model Arena configuration for job 1616654 iter 164. gateway_model_id points to the router model served at https://ultraeval2.modelbest.co/api/router/beijing/v1.",
+  "models": [
+    {
+      "name": "job1616654-iter164",
+      "source_model": "/user/zhangjinqian/exps/opd/job_1616654_mg2hf/job_1616654.iter_000164.opd.C15_mopd_1113_23tch_single_hs_mg_bs1024_s180.mg2hf",
+      "gateway_model_id": "/user/zhangjinqian/exps/opd/job_1616654_mg2hf/job_1616654.iter_000164.opd.C15_mopd_1113_23tch_single_hs_mg_bs1024_s180.mg2hf",
+      "thinking": null,
+      "extra_body": null,
+      "admission": null
+    }
+  ]
+}

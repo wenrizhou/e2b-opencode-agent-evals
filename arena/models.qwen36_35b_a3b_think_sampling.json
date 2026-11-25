@@ -1,0 +1,23 @@
+{
+  "_comment": "Qwen3.6-35B-A3B router configuration with thinking enabled and explicit sampling parameters.",
+  "models": [
+    {
+      "name": "Qwen3.6-35B-A3B-think-sampling",
+      "source_model": "Qwen3.6-35B-A3B",
+      "gateway_model_id": "/user/linbiyuan/models/Qwen3.6-35B-A3B",
+      "thinking": true,
+      "extra_body": {
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        },
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0,
+        "presence_penalty": 1.5,
+        "repetition_penalty": 1
+      },
+      "admission": null
+    }
+  ]
+}
