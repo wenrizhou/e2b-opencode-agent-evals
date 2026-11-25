@@ -64,7 +64,7 @@
     <p class="dim-sub">二级任务分类 · 直接对战胜率</p>
     <div class="dim-controls">
       <label for="dim-category">二级分类<select id="dim-category"></select></label>
-      <label for="dim-source">判定来源<select id="dim-source"><option value="all">全部（含失败分流）</option><option value="judge" selected>仅 LLM 裁判</option></select></label>
+      <label for="dim-source">判定来源<select id="dim-source"><option value="all">全部（含失败分流）</option><option value="judge">仅 LLM 裁判</option><option value="human">仅人工评价</option></select></label>
       <label for="dim-metric">胜率口径<select id="dim-metric"><option value="decisive">胜率（排除平局）</option><option value="half">胜率（平局折半）</option></select></label>
     </div>
     <p class="dim-meta" id="dim-meta" aria-live="polite"></p>
@@ -72,13 +72,13 @@
     <p class="dim-policy">每场对战等权；排除平局胜率 = 胜 /（胜 + 负），折半胜率 =（胜 + 0.5 × 两类平局）/ 总场数。两类平局为“双方都好”和“双方都不好”。同胜率并列，无有效分母显示 NA。场数包含同题多场对战，不代表独立题目数；小样本排名仅为描述性结果。</p>
     <section class="dim-leaders" id="dim-leaders" aria-labelledby="dim-leaders-title">
       <h3 id="dim-leaders-title">__DIMENSION_LEADERS_NUMBER__分赛道代表模型</h3>
-      <p class="dim-sub">按 LLM 裁判与超时失败分流的合并胜率选取各赛道第一名；同一模型可领跑多个赛道，并列第一共同计入。</p>
+      <p class="dim-sub" id="dim-leaders-sub">按全部已计分来源的合并胜率选取各赛道第一名；同一模型可领跑多个赛道，并列第一共同计入。</p>
       <p class="dim-meta" id="dim-leaders-meta" aria-live="polite"></p>
       <p class="dim-policy">输入超限、产物采集失败等未计分错误仍单列于模型体检；赛道领跑结果需结合题目覆盖和样本量判断。</p>
       <div class="dim-leader-cards" id="dim-leader-cards" aria-live="polite"></div>
     </section>
     <section class="dim-abilities" id="dim-abilities" aria-labelledby="dim-abilities-title">
-      <div class="dim-ability-head"><div><h3 id="dim-abilities-title">__DIMENSION_ABILITIES_NUMBER__模型能力卡片</h3><p class="dim-sub">全部已计分对战（含超时失败分流） · 胜率排除平局</p></div><label for="dim-ability-model">模型<select id="dim-ability-model"></select></label></div>
+      <div class="dim-ability-head"><div><h3 id="dim-abilities-title">__DIMENSION_ABILITIES_NUMBER__模型能力卡片</h3><p class="dim-sub" id="dim-abilities-sub">全部已计分对战 · 胜率排除平局</p></div><label for="dim-ability-model">模型<select id="dim-ability-model"></select></label></div>
       <p class="dim-meta" id="dim-ability-summary" aria-live="polite"></p>
       <div class="dim-ability-stats">
         <div class="dim-ability-stat"><div class="dim-ability-number" id="dim-ability-rank"></div><div class="dim-ability-caption">榜单排位</div></div>
@@ -114,7 +114,15 @@
     const rate=r=>metric()==='half'?r.winrate:r.decisive_winrate;
     const rank=r=>metric()==='half'?r.rank_half:r.rank_decisive;
     const models=new Map((data.models||[]).map(m=>[m.model,m]));
-    const sourceLabel=s=>({judge:'LLM 裁判',failure_routing:'程序失败分流'}[s]||s);
+    const sourceLabel=s=>({judge:'LLM 裁判',failure_routing:'程序失败分流',human:'人工评价'}[s]||s);
+    const sourceNames=[['judge','LLM 裁判'],['failure_routing','失败分流'],['human','人工评价']];
+    const sourceSummary=counts=>sourceNames.filter(([key])=>(counts?.[key]||0)>0).map(([key,label])=>`${label} ${counts[key]}`).join('，')||'无对战';
+    const preferredSource=data.rating_source==='human'?'human':(data.dimensions?.policy?.default_source||'judge');
+    if([...$('dim-source').options].some(option=>option.value===preferredSource))$('dim-source').value=preferredSource;
+    const isHuman=data.rating_source==='human'||preferredSource==='human';
+    $('dim-source').options[0].textContent=isHuman?'全部人工评价':'全部（含失败分流）';
+    $('dim-leaders-sub').textContent=isHuman?'按人工评价胜率选取各赛道第一名；同一模型可领跑多个赛道，并列第一共同计入。':'按全部已计分来源的合并胜率选取各赛道第一名；同一模型可领跑多个赛道，并列第一共同计入。';
+    $('dim-abilities-sub').textContent=isHuman?'人工评价对战 · 胜率排除平局':'全部已计分对战 · 胜率排除平局';
     const selected=()=>collection.find(d=>d.code===$('dim-category').value);
     const outcome=(b,model)=>{
       if(b.outcome==='A和B都好'||b.outcome==='both_good')return '双方都好';
@@ -141,7 +149,7 @@
         const opponent=b.model_a===row.model?b.model_b:b.model_a;
         return `<tr><td>${esc(b.uid)}</td><td>${esc(b.task_id||'—')}</td><td>${esc(opponent||'—')}</td><td>${esc(outcome(b,row.model)||'—')}</td><td>${esc(sourceLabel(b.decided_by||'—'))}</td></tr>`;
       }).join('');
-      return `<div class="dim-row-detail"><div class="dim-facts"><span>胜 ${wins} · 负 ${losses}</span><span>双方都好 ${good} · 双方都不好 ${bad}</span><span>LLM 裁判 ${row.source_counts?.judge||0} · 失败分流 ${row.source_counts?.failure_routing||0}</span></div><p>题目覆盖 ${row.task_count}/${dim.task_count}；对手覆盖 ${(row.opponents||[]).length}/${Math.max(0,models.size-1)}。${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</p><p>任务：${esc((row.task_ids||[]).join('、')||'无')}</p><p>对手：${esc((row.opponents||[]).join('、')||'无')}</p>${battles?`<details><summary>对战记录（${row.total} 场）</summary><div class="dim-table-wrap"><table class="dim-battle-table"><thead><tr><th>对战 ID</th><th>任务</th><th>对手</th><th>本行结果</th><th>来源</th></tr></thead><tbody>${battles}</tbody></table></div></details>`:''}</div>`;
+      return `<div class="dim-row-detail"><div class="dim-facts"><span>胜 ${wins} · 负 ${losses}</span><span>双方都好 ${good} · 双方都不好 ${bad}</span><span>${esc(sourceSummary(row.source_counts))}</span></div><p>题目覆盖 ${row.task_count}/${dim.task_count}；对手覆盖 ${(row.opponents||[]).length}/${Math.max(0,models.size-1)}。${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</p><p>任务：${esc((row.task_ids||[]).join('、')||'无')}</p><p>对手：${esc((row.opponents||[]).join('、')||'无')}</p>${battles?`<details><summary>对战记录（${row.total} 场）</summary><div class="dim-table-wrap"><table class="dim-battle-table"><thead><tr><th>对战 ID</th><th>任务</th><th>对手</th><th>本行结果</th><th>来源</th></tr></thead><tbody>${battles}</tbody></table></div></details>`:''}</div>`;
     }
     function drawLeaders(){
       const leaders=new Map();let valid=0,tied=0;
@@ -156,8 +164,8 @@
         }
       }
       const entries=[...leaders].sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]));
-      $('dim-leaders-meta').textContent=`全部已计分对战（含超时失败分流） · ${metric()==='half'?'胜率（平局折半）':'胜率（排除平局）'} · ${valid}/${collection.length} 个赛道有有效胜率 · ${tied} 个赛道并列第一`;
-      const track=({dim,row,tied})=>`<li><button type="button" class="dim-leader-track" data-category="${esc(dim.code)}" title="查看 ${esc(name(dim))} 的全部已计分对战排行" aria-label="${esc(name(dim))}，胜率 ${pct(rate(row))}${tied?'，并列领跑':''}，${row.total} 场，其中超时分流 ${row.source_counts?.failure_routing||0} 场，覆盖 ${row.task_count}/${dim.task_count} 题"><span class="dim-leader-label">${esc(name(dim))}</span><span class="dim-leader-rate">${pct(rate(row))}</span><span class="dim-leader-evidence"><span>${row.total} 场</span><span>超时分流 ${row.source_counts?.failure_routing||0} 场</span><span>覆盖 ${row.task_count}/${dim.task_count} 题</span>${tied?'<span>并列领跑</span>':''}${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</span></button></li>`;
+      $('dim-leaders-meta').textContent=`${isHuman?'人工评价对战':'全部已计分对战'} · ${metric()==='half'?'胜率（平局折半）':'胜率（排除平局）'} · ${valid}/${collection.length} 个赛道有有效胜率 · ${tied} 个赛道并列第一`;
+      const track=({dim,row,tied})=>`<li><button type="button" class="dim-leader-track" data-category="${esc(dim.code)}" title="查看 ${esc(name(dim))} 的全部已计分对战排行" aria-label="${esc(name(dim))}，胜率 ${pct(rate(row))}${tied?'，并列领跑':''}，${row.total} 场，${esc(sourceSummary(row.source_counts))}，覆盖 ${row.task_count}/${dim.task_count} 题"><span class="dim-leader-label">${esc(name(dim))}</span><span class="dim-leader-rate">${pct(rate(row))}</span><span class="dim-leader-evidence"><span>${row.total} 场</span><span>${esc(sourceSummary(row.source_counts))}</span><span>覆盖 ${row.task_count}/${dim.task_count} 题</span>${tied?'<span>并列领跑</span>':''}${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</span></button></li>`;
       $('dim-leader-cards').innerHTML=entries.map(([model,tracks])=>`<article class="dim-leader-card" data-model="${esc(model)}"><div class="dim-leader-head"><h4 class="dim-leader-name"><span class="dim-leader-model">${esc(model)}</span>${models.get(model)?.is_new?'<span class="dim-leader-new">新</span>':''}</h4><span class="dim-leader-count">领跑 ${tracks.length}</span></div><ul class="dim-leader-tracks">${tracks.slice(0,3).map(track).join('')}</ul>${tracks.length>3?`<details class="dim-leader-more"><summary>其余 ${tracks.length-3} 个赛道</summary><ul class="dim-leader-tracks">${tracks.slice(3).map(track).join('')}</ul></details>`:''}</article>`).join('')||'<p class="dim-empty">当前口径下暂无有效胜率，未确定赛道代表模型。</p>';
     }
     function drawAbilities(){
@@ -191,10 +199,9 @@
     function draw(){
       const dim=selected();if(!dim)return;
       const rows=[...(dim.rows[source()]||[])].sort((a,b)=>(rank(a)??Infinity)-(rank(b)??Infinity)||a.model.localeCompare(b.model));
-      const evidence=(dim.evidence||[]).filter(b=>source()==='all'||b.decided_by==='judge');
-      const judge=evidence.filter(b=>b.decided_by==='judge').length;
-      const routed=evidence.filter(b=>b.decided_by==='failure_routing').length;
-      $('dim-meta').textContent=`${data.dimensions.version} · ${dim.scenario_domain} · ${name(dim)} · ${dim.task_count} 道题 · ${evidence.length} 场对战（LLM 裁判 ${judge}，失败分流 ${routed}）${dim.task_count&&dim.task_count<3?' · 样本有限':''}`;
+      const evidence=(dim.evidence||[]).filter(b=>source()==='all'||b.decided_by===source());
+      const evidenceCounts=Object.fromEntries(sourceNames.map(([key])=>[key,evidence.filter(b=>b.decided_by===key).length]));
+      $('dim-meta').textContent=`${data.dimensions.version} · ${dim.scenario_domain} · ${name(dim)} · ${dim.task_count} 道题 · ${evidence.length} 场对战（${sourceSummary(evidenceCounts)}）${dim.task_count&&dim.task_count<3?' · 样本有限':''}`;
       $('dim-list').innerHTML=dim.task_count?rows.map(row=>{
         const value=rate(row),position=rankText(row,rows),isNew=models.get(row.model)?.is_new;
         return `<details class="dim-model-row"><summary aria-label="${esc(row.model)}，${position==='NA'?'暂无排名':position+' 名'}，${pct(value)}，${row.total} 场，覆盖 ${row.task_count}/${dim.task_count} 题${row.task_count<3?'，样本有限':''}"><span class="dim-rank" title="${esc(position)}">${rank(row)==null?'NA':rank(row)}${position.startsWith('并列 ')?'<small>并列</small>':''}</span><span class="dim-name">${esc(row.model)}${isNew?'<span class="dim-new">新</span>':''}</span><span class="dim-track" aria-hidden="true"><span class="dim-fill" style="display:block;width:${value==null?0:Math.max(0,Math.min(100,value*100))}%"></span></span><span class="dim-value">${pct(value)}</span><span class="dim-count">${row.total} 场</span><span class="dim-row-meta"><span>覆盖 ${row.task_count}/${dim.task_count} 题</span>${row.task_count<3?'<span class="dim-warning">样本有限</span>':''}</span></summary>${rowDetails(row,dim)}</details>`;

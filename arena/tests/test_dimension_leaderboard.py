@@ -10,7 +10,9 @@ import unittest
 
 ARENA = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ARENA))
-from build_leaderboard import normalized_row
+from build_leaderboard import (HUMAN_FIELD, HUMAN_LABELS, HUMAN_PROTOCOL,
+                               HUMAN_PROTOCOL_SHA256, HUMAN_TAG, normalized_row,
+                               object_sha256)
 from dimension_leaderboard import build_dimension_data
 
 
@@ -95,6 +97,40 @@ class DimensionLeaderboardTests(unittest.TestCase):
         normalized = [normalized_row(battle) for battle in self.battles]
         self.assertEqual(data["battle_pool_sha256"],
                          hashlib.sha256(json.dumps(normalized, sort_keys=True).encode()).hexdigest())
+
+    def test_human_source_rows_and_default_source(self):
+        def humanize(battle):
+            label = next(label for label, outcome in HUMAN_LABELS.items()
+                         if outcome == battle["outcome"])
+            question_id = f'{battle["task_id"]}__{battle["uid"]}'
+            source_row = {"question_id": question_id, "标签结果": label,
+                          "原始标签ID": HUMAN_TAG, "运行标签ID": HUMAN_TAG,
+                          "范围": "global", "侧别": "global", "轮次号": "0",
+                          "model_a": battle["model_a"], "model_b": battle["model_b"]}
+            source_hash = object_sha256(source_row)
+            provenance = {"source_file": "/tmp/human.json", "pairs_file": "/tmp/pairs.json",
+                          "source_sha256": "b" * 64, "protocol_sha256": HUMAN_PROTOCOL_SHA256,
+                          "source_field": HUMAN_FIELD, "protocol": HUMAN_PROTOCOL,
+                          "label_mapping": HUMAN_LABELS, "pairs_sha256": "c" * 64,
+                          "pair_count": 1, "pair_identity_sha256": "d" * 64}
+            return {**battle, "decided_by": "human", "rubric_draft": None,
+                    "judge_model": "human", "prompt_sha256": None,
+                    "criteria_mode": "human_annotation",
+                    "human_protocol_sha256": HUMAN_PROTOCOL_SHA256,
+                    "human_source_sha256": "b" * 64, "human_source_field": HUMAN_FIELD,
+                    "human_annotation": provenance,
+                    "annotation": {"question_id": question_id, "label": label,
+                                   "row_sha256": source_hash, "source_row": source_row}}
+
+        battles = [humanize(battle) for battle in self.battles]
+        data = self.data(battles)
+        first = data["dimensions"][0]
+        self.assertEqual(data["policy"]["default_source"], "human")
+        self.assertEqual(data["summary"]["source_counts"],
+                         {"judge": 0, "failure_routing": 0, "human": len(battles)})
+        self.assertEqual(first["human_battle_count"], 6)
+        self.assertEqual(self.row(first, "Alpha", "human")["outcomes"], [1, 1, 1, 1])
+        self.assertEqual(self.row(first, "Alpha", "judge")["total"], 0)
 
     def test_exact_competition_ranks_ties_and_unplayed_models(self):
         first = self.data()["dimensions"][0]

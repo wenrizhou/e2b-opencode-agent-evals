@@ -13,6 +13,7 @@ from build_leaderboard import normalized_row
 
 
 OUTCOMES = ("A比B好", "B比A好", "A和B都好", "A和B都不好")
+SOURCES = ("judge", "failure_routing", "human")
 CLASSIFICATION_FIELDS = {"classification", "classification_version"}
 
 
@@ -129,6 +130,26 @@ def _model_names(models: Iterable[str | dict[str, Any]]) -> tuple[list[str], dic
     return names, flags
 
 
+def _source_counts(battles: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Count every supported decision source, retaining the old machine shape.
+
+    Machine-only dimension payloads historically exposed only ``judge`` and
+    ``failure_routing``.  Keep that JSON shape when no human records are
+    present, while adding ``human`` whenever human annotations are included.
+    This keeps existing consumers compatible and makes the human count
+    available to the human leaderboard and its evidence view.
+    """
+    counts = {source: 0 for source in SOURCES}
+    for battle in battles:
+        source = battle["decided_by"]
+        if source not in counts:
+            raise ValueError(f"unsupported decision source: {source}")
+        counts[source] += 1
+    if not counts["human"]:
+        counts.pop("human")
+    return counts
+
+
 def _rows(battles: list[dict], names: list[str], flags: dict[str, bool]) -> list[dict]:
     rows = []
     for name in names:
@@ -155,8 +176,7 @@ def _rows(battles: list[dict], names: list[str], flags: dict[str, bool]) -> list
             "rate_decisive": {"numerator": wins, "denominator": decisive},
             "task_count": len(task_ids), "task_ids": task_ids,
             "opponents": opponents, "opponent_count": len(opponents),
-            "source_counts": {source: sum(b["decided_by"] == source for b in selected)
-                              for source in ("judge", "failure_routing")},
+            "source_counts": _source_counts(selected),
             "battle_uids": [battle["uid"] for battle in selected],
         })
     # Rank exact fractions before converting to display percentages; tied models
@@ -217,13 +237,16 @@ def build_dimension_data(
         members = set(task_ids)
         selected = [battle for battle in records if battle["task_id"] in members]
         judge = [battle for battle in selected if battle["decided_by"] == "judge"]
+        human = [battle for battle in selected if battle["decided_by"] == "human"]
         dimensions.append({
             **category, "task_ids": task_ids, "task_count": len(task_ids),
             "battle_count": len(selected), "judge_battle_count": len(judge),
+            "human_battle_count": len(human),
             "played_task_count": len({battle["task_id"] for battle in selected}),
-            "source_counts": {source: sum(b["decided_by"] == source for b in selected)
-                              for source in ("judge", "failure_routing")},
-            "rows": {"all": _rows(selected, names, flags), "judge": _rows(judge, names, flags)},
+            "source_counts": _source_counts(selected),
+            "rows": {"all": _rows(selected, names, flags),
+                     "judge": _rows(judge, names, flags),
+                     "human": _rows(human, names, flags)},
             "battle_uids": [battle["uid"] for battle in selected],
             "evidence": [{key: battle[key] for key in ("uid", "task_id", "model_a", "model_b", "outcome", "decided_by")}
                          for battle in selected],
@@ -240,12 +263,12 @@ def build_dimension_data(
             "battles": len(records), "categories": len(taxonomy),
             "populated_categories": sum(bool(dimension["task_count"]) for dimension in dimensions),
             "empty_categories": sum(not dimension["task_count"] for dimension in dimensions),
-            "source_counts": {source: sum(b["decided_by"] == source for b in records)
-                              for source in ("judge", "failure_routing")},
+            "source_counts": _source_counts(records),
         },
         "policy": {
             "weighting": "one_battle_one_vote", "ranking": "exact_fraction_competition",
-            "default_rate": "decisive", "default_source": "judge",
+            "default_rate": "decisive",
+            "default_source": "human" if any(b["decided_by"] == "human" for b in records) else "judge",
             "half_formula": "(wins + 0.5 * (both_good + both_bad)) / total",
             "decisive_formula": "wins / (wins + losses)",
             "missing_rate": None,

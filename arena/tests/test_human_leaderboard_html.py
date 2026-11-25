@@ -81,6 +81,15 @@ class HumanLeaderboardHtmlTests(unittest.TestCase):
         self.assertEqual(embedded["metadata"]["human_annotation"]["source_file"], "/tmp/human.json")
         self.assertIn("if(IS_HUMAN)return", html)
 
+    def test_human_page_retains_dimensions_when_attached(self):
+        data = self.data()
+        data["dimensions"] = {"dimensions": [{"code": "C1"}]}
+        html = exporter.render_html(data)
+        self.assertIn('id="dimensions"', html)
+        self.assertIn("分维度榜单", html)
+        self.assertNotIn('id="diagnostics-title"', html)
+        self.assertNotIn('id="model-report-link"', html)
+
 
 if __name__ == "__main__":
     unittest.main()

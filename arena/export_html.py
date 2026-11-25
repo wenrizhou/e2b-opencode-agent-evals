@@ -143,7 +143,11 @@ def render_html(data: dict) -> str:
                    '评测报告 <span aria-hidden="true">→</span></a>')
     if human or not data["metadata"].get("run_policy", {}).get("generate_report", True):
         report_link = ""
-    return (template.replace("__DIMENSION_SECTION__", "" if human else dimension_section(data, numbered=True))
+    # Dimensions are descriptive task-level statistics and can be attached to
+    # either machine or human battle pools.  Human pages still omit machine
+    # diagnostics/report links, but retain this shared dimension section when
+    # classification inputs were supplied.
+    return (template.replace("__DIMENSION_SECTION__", dimension_section(data, numbered=True))
             .replace("__PAGE_TITLE__", "人评榜单" if human else "Agent 体感模型榜单")
             .replace("__MODEL_REPORT_LINK__", report_link)
             .replace("__DIAGNOSTICS_SECTION_NUMBER__", "6" if data.get("dimensions") else "3")
@@ -178,8 +182,12 @@ def main(argv: list[str] | None = None) -> int:
         label = args.label or {"retry_replaces_old": "重判替换旧判定",
                                "original_plus_new": "保留旧判定，补入新结果"}.get(pool_dir.name, pool_dir.name)
         data = build_data(report, args.battles, version=version, label=label)
-        if data["rating_source"] == "human" and (args.diagnostics or args.behavior_metrics or args.classification_tasks):
-            raise ValueError("human leaderboard exports include only the leaderboard and battle matrix")
+        # Human boards may include the same task taxonomy used by machine
+        # boards for descriptive dimension statistics.  Diagnostics and
+        # behavior metrics remain machine-run artifacts and are deliberately
+        # not accepted for a human-rated board.
+        if data["rating_source"] == "human" and (args.diagnostics or args.behavior_metrics):
+            raise ValueError("human leaderboard exports do not support --diagnostics or --behavior-metrics")
         data["leaderboard_source"] = dict(path=str(args.leaderboard.resolve()),
                                           sha256=hashlib.sha256(args.leaderboard.read_bytes()).hexdigest())
         if args.diagnostics:
