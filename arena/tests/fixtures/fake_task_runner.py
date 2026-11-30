@@ -58,14 +58,18 @@ record = {
     "artifacts": {"result.txt": str(artifact)},
     "redaction": {"applied": True, "fail_closed": True},
 }
+if os.environ.get("EVAL_TOOL_ADAPTER_PROFILE"):
+    record["model_transport"]["request_audit"] = {
+        "tool_adapter": {"profile": os.environ["EVAL_TOOL_ADAPTER_PROFILE"], "version": 1,
+                         "resampling": False, "format_prompt": False}}
 if require_params:
     request = {"method": "POST", "parameter_match": True, "forwarded": True}
     if model.endswith("audit-mismatch"):
         request["parameter_match"] = False
-    record["model_transport"]["request_audit"] = {
+    record["model_transport"].setdefault("request_audit", {}).update({
         "strict": True, "expected_extra_body": extra_body, "requests": [request],
         "checked_requests": 1, "forwarded_requests": 1, "rejected_requests": 0,
-    }
+    })
 if status == "failed":
     record["error"] = {"type": "TurnTimeoutError"}
 if model.endswith("infra"):

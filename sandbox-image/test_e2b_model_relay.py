@@ -49,10 +49,11 @@ class UpstreamHandler(BaseHTTPRequestHandler):
         self.server.last_api_key = self.headers.get('x-api-key')
         self.server.last_api_version = self.headers.get('anthropic-version')
         self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Content-Length", str(len(SSE_BODY)))
+        response_body = getattr(self.server, "response_body", SSE_BODY)
+        self.send_header("Content-Type", getattr(self.server, "response_content_type", "text/event-stream"))
+        self.send_header("Content-Length", str(len(response_body)))
         self.end_headers()
-        self.wfile.write(SSE_BODY)
+        self.wfile.write(response_body)
 
 
 class LocalFiles:
@@ -153,6 +154,89 @@ class E2BModelRelayTest(unittest.TestCase):
             time.sleep(0.01)
         self.assertEqual(list(self.spool.iterdir()), [])
 
+    def test_lfm_sentinel_crosses_queue_then_tool_result_is_forwarded(self):
+        from test_lfm_tool_adapter import block, chunk, request, sse
+        self.relay.model_id = "/models/LFM2.5-24B-A2B"
+        self.relay.tool_adapter_profile = "lfm25"
+        marker = block("[read(filePath='/workspace/a.md')]")
+        self.upstream.response_body = sse([
+            chunk({"role": "assistant", "content": marker[:18]}),
+            chunk({"content": marker[18:]}), chunk({}, "stop"),
+        ])
+        payload = dict(request(), stream=True, messages=[{"role": "user", "content": "读取文件"}])
+        url = f"http://127.0.0.1:{self.sandbox_server.server_port}/v1/chat/completions"
+
+        def send(value):
+            req = urllib.request.Request(url, data=json.dumps(value).encode(),
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=15) as result:
+                return result.read()
+
+        actual = send(payload)
+        events = [json.loads(line[6:]) for line in actual.decode().splitlines() if line.startswith("data: {")]
+        calls = [call for event in events for choice in event["choices"]
+                 for call in choice["delta"].get("tool_calls", [])]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["function"]["name"], "read")
+        self.assertNotIn(marker, actual.decode())
+        # Emulate OpenCode's next request, including the result under the matching ID.
+        # Actual tool execution is deliberately not performed by the relay.
+        call = {k: v for k, v in calls[0].items() if k != "index"}
+        payload["messages"].extend([
+            {"role": "assistant", "content": None, "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": call["id"], "content": "文件正文"},
+        ])
+        self.upstream.response_body = sse([chunk({"content": "已经读取"}), chunk({}, "stop")])
+        final = send(payload)
+        self.assertEqual(final, self.upstream.response_body)
+        self.assertEqual(self.upstream.last_request["messages"][-1]["tool_call_id"], call["id"])
+        audit = self.relay.request_audit()
+        self.assertEqual(audit["requests"][0]["tool_adapter"]["choices"][0]["source"], "sentinel_ast")
+        self.assertEqual(audit["requests"][1]["tool_results"], 1)
+        self.assertEqual(audit["requests"][1]["assistant_tool_calls"], 1)
+        self.assertEqual(audit["tool_adapter"]["profile"], "lfm25")
+
+    def test_adapter_disabled_keeps_lfm_and_other_model_text_byte_identical(self):
+        from test_lfm_tool_adapter import block, request, response
+        self.upstream.response_body = response(block("bash(command='pwd')"))
+        self.upstream.response_content_type = "application/json"
+        for model in ("/models/LFM2.5-24B-A2B", "Qwen3.6", "MiniCPM5"):
+            self.relay.model_id = model
+            payload = dict(request(), model=model)
+            actual = self.relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                "body_base64": base64.b64encode(json.dumps(payload).encode()).decode()})
+            self.assertEqual(base64.b64decode(actual["body_base64"]), self.upstream.response_body)
+            self.assertNotIn("tool_adapter", self.relay.request_audit()["requests"][-1])
+
+    def test_lfm_profile_rejects_other_request_models_before_forwarding(self):
+        self.relay.model_id = "/models/LFM2.5-24B-A2B"
+        self.relay.tool_adapter_profile = "lfm25"
+        for model in ("Qwen3.6", "MiniCPM5", "default"):
+            with self.subTest(model=model), self.assertRaises(RequestParameterError):
+                self.relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                    "body_base64": base64.b64encode(json.dumps({"model": model}).encode()).decode()})
+        self.assertFalse(hasattr(self.upstream, "last_body"))
+
+    def test_lfm_constructor_does_not_allow_profile_for_other_models(self):
+        with self.assertRaises(ValueError):
+            E2BModelRelay(self.relay.sandbox, self.relay.upstream_base_url, "test-credential",
+                          model_id="Qwen3.6", tool_adapter_profile="lfm25")
+
+    def test_adapter_audit_is_redacted_without_changing_execution_arguments(self):
+        from test_lfm_tool_adapter import block, request, response
+        self.relay.model_id = "/models/LFM2.5-24B-A2B"
+        self.relay.tool_adapter_profile = "lfm25"
+        secret = "dummy-sensitive-string-for-adapter-test"
+        self.upstream.response_body = response(block(f"bash(command='echo {secret}')"))
+        self.upstream.response_content_type = "application/json"
+        with patch.dict("os.environ", {"EVAL_LLM_API_KEY": secret}):
+            actual = self.relay.forward({"method": "POST", "path": "/v1/chat/completions",
+                "body_base64": base64.b64encode(json.dumps(request()).encode()).decode()})
+            self.assertNotIn(secret, json.dumps(self.relay.request_audit()))
+        returned = json.loads(base64.b64decode(actual["body_base64"]))
+        arguments = json.loads(returned["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
+        self.assertEqual(arguments["command"], "echo " + secret)
+
     def test_anthropic_replaces_placeholder_with_host_credential(self):
         request = urllib.request.Request(
             f'http://127.0.0.1:{self.sandbox_server.server_port}/v1/messages',
@@ -160,7 +244,8 @@ class E2BModelRelayTest(unittest.TestCase):
             headers={'x-api-key': 'placeholder-key'}, method='POST',
         )
         with patch.dict('os.environ', {'EVAL_LLM_PROTOCOL': 'anthropic'}):
-            with urllib.request.urlopen(request, timeout=15) as response:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(request, timeout=15) as response:
                 response.read()
         self.assertEqual(self.upstream.last_api_key, 'upstream-secret')
         self.assertEqual(self.upstream.last_api_version, '2023-06-01')

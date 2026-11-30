@@ -217,6 +217,20 @@ class HarnessRuntimeTest(unittest.TestCase):
                     first, run_identity(task, 'model', 'opencode')
                 )
 
+    def test_lfm_adapter_changes_run_identity_and_rejects_wrong_model(self):
+        env = {'EVAL_LLM_MODEL': '/models/LFM2.5-24B-A2B', 'EVAL_TOOL_ADAPTER_PROFILE': '',
+               'E2B_MODEL_RELAY': '1', 'EVAL_LLM_PROTOCOL': 'openai', 'EVAL_HARNESS': 'opencode'}
+        with patch.dict(os.environ, env):
+            original = run_identity({'task_id': 'one'}, env['EVAL_LLM_MODEL'], 'opencode')
+            with patch.dict(os.environ, {'EVAL_TOOL_ADAPTER_PROFILE': 'lfm25'}):
+                modified = run_identity({'task_id': 'one'}, env['EVAL_LLM_MODEL'], 'opencode')
+                self.assertNotEqual(original, modified)
+                with self.assertRaises(ValueError):
+                    run_identity({'task_id': 'one'}, 'Qwen3.6', 'opencode')
+                with self.assertRaises(ValueError):
+                    run_identity({'task_id': 'one'}, env['EVAL_LLM_MODEL'], 'codex')
+            self.assertEqual(original, run_identity({'task_id': 'one'}, env['EVAL_LLM_MODEL'], 'opencode'))
+
     def test_codex_routes_full_model_and_resumes_explicit_thread(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

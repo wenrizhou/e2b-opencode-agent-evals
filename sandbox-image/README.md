@@ -209,8 +209,12 @@ python run_task_eval.py \
 中继保留 Router 的 HTTP 状态、响应体以及 `text/event-stream` 数据，OpenAI
 `tool_calls` 不经过二次解析。为了适配 E2B 文件控制通道，SSE 会在开发机完整收取后
 一次性写回，因此首个 token 延迟会增加。runner 进程必须在整个任务期间持续运行；
-runner 退出，中继也随之停止。中继只解决网络连通性，不会修复模型在
-`tool_choice=auto` 下不产生标准 `tool_calls` 的问题。
+runner 退出，中继也随之停止。默认中继只解决网络连通性，不修复工具调用。
+LFM2/LFM2.5 可显式启用 `EVAL_TOOL_ADAPTER_PROFILE=lfm25`，在宿主 relay
+中把显式 sentinel 调用文本转换成标准 `tool_calls`，再交给 OpenCode 执行。
+该开关必须配合真实 LFM 模型 ID、relay 模式、OpenAI-compatible 协议及 OpenCode；
+其他模型不能启用。完整范围、有限恢复规则、审计与新实验命令见
+[生成文档的 LFM 适配说明](../arena/GENERATION.md#lfm-原生调用文本适配显式启用)。
 
 ## 待办
 

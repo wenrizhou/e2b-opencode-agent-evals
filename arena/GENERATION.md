@@ -38,6 +38,57 @@ python3 arena/gen_trajectories.py --models Qwen3.6-35B-A3B --limit 3 --dry-run
 默认仍是 relay。`--smoke-level full` 可执行模型工具调用准入冒烟，默认仍是 env 网络冒烟。
 `thinking` 只作实验元数据，不控制服务的推理模式。
 
+本宿主机启动冒烟或批量轨迹前，显式设置以下环境变量；在 tmux 中也应在
+运行生成器的 pane 内设置。代理必须赋空值，不能只 `unset`，否则 dotenv
+可能重新载入旧代理。该配置解决了宿主机连接沙箱控制通道时的
+`tls handshake eof`：
+
+```bash
+export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= all_proxy=
+export E2B_DEDICATED_LINE=1
+```
+
+### LFM 原生调用文本适配（显式启用）
+
+模型条目可设置 `"tool_adapter_profile": "lfm25"`。当前
+`models.lfm2_5_24b_a2b_think_sampling.json` 已启用；其他模型默认关闭。
+同时检查实际 `gateway_model_id` 必须属于 LFM2/LFM2.5；不根据实验显示名称启用。
+只支持 OpenCode、OpenAI-compatible 协议及 `--connection-mode relay`，
+错误配置在创建沙箱前拒绝。批次会逐模型覆盖 `EVAL_TOOL_ADAPTER_PROFILE`，
+避免 LFM 开关被 Qwen、MiniCPM 等模型继承。单独使用 runner 时可设置
+`EVAL_TOOL_ADAPTER_PROFILE=lfm25`、`E2B_MODEL_RELAY=1` 和真实的 `EVAL_LLM_MODEL`。
+
+适配器先保留原生 `tool_calls`；仅在没有原生调用时，解析可见正文中独立的
+`<|tool_call_start|>...<|tool_call_end|>` 块，排除代码引用与 `<think>` 内容。
+完整语法支持单调用或列表、字面量参数及请求实际提供的 read/write/bash 等工具，
+按请求中的 JSON schema 验证，bash 别名 execute_bash/execute_shell 映射为 bash。
+当前 schema 验证为明确支持的子集，不支持的断言拒绝转换，不忽略校验。
+有限恢复仅接受完整外层包装、单 bash/单 command、字符串含真实换行且没有
+内部同类引号或反斜杠的情况；保留命令正文，不补写截断命令。
+`finish_reason=length`、残缺 sentinel、未知工具或参数错误均不转换。
+失败时保留原响应并记录拒绝原因；不重采样、不添加格式提示、不执行命令。
+
+JSON 与缓冲后的 SSE 均转换为标准 `tool_calls`，交由 OpenCode 的原工具流程执行。
+已有原生调用不合并文本调用；跨轮相同命令仍允许正常执行。
+轨迹 `model_transport.request_audit.tool_adapter` 记录配置版本，
+`request_audit.requests[].tool_adapter` 记录来源、修复类型、调用 ID、原正文、
+转换结果及前后响应哈希；审计副本沿用已有脱敏规则。
+工具最终执行成功与否仍查看原始 `messages[].parts[]` 的工具结果。
+
+此适配改变评测条件：必须使用新的 `--out`，保留旧实验。
+profile、适配器源码和实现版本均参与实验记录或续跑身份校验。
+无需修改 OpenCode、服务端、沙箱镜像或运行时下载依赖。先进行全工具冒烟和少量题验收：
+
+```bash
+python3 arena/gen_trajectories.py \
+  --models-file arena/models.lfm2_5_24b_a2b_think_sampling.json \
+  --models LFM2.5-24B-A2B-think-sampling \
+  --connection-mode relay --smoke-level full --limit 1 \
+  --out arena/out/lfm25_tool_adapter_v1/trajectories
+```
+
+命令会使用已配置的任务集、凭证、固定镜像及 Python 环境；可加 `--dry-run` 离线预览。
+
 ### 按模型配置思考模式
 
 模型清单中的 `extra_body` 支持两类可选参数：

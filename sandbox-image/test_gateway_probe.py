@@ -163,7 +163,9 @@ class ModelGatewayProbeTest(unittest.TestCase):
     def test_full_smoke_syncs_and_probes_one_identical_model_configuration(self) -> None:
         body = {"chat_template_kwargs": {"enable_thinking": False}}
         results = [
-            types.SimpleNamespace(stdout="x86_64\nPython 3\nrg", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="x86_64", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="Python 3", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="rg", stderr="", exit_code=0),
             types.SimpleNamespace(stdout="/opt/opencode/bin/opencode\n1.18.16\nmodels.json OK\n", stderr="", exit_code=0),
             types.SimpleNamespace(stdout="000", stderr="", exit_code=0),
             types.SimpleNamespace(stdout="200", stderr="", exit_code=0),
@@ -183,9 +185,54 @@ class ModelGatewayProbeTest(unittest.TestCase):
         self.assertEqual(json.loads(drive.call_args.args[1]["EVAL_LLM_EXTRA_BODY"]), body)
         self.assertIn('"enable_thinking": false', output.getvalue())
 
+    def test_smoke_continues_when_optional_rg_is_missing(self) -> None:
+        results = [
+            types.SimpleNamespace(stdout="x86_64", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="Python 3", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="", stderr="rg: command not found", exit_code=127),
+            types.SimpleNamespace(stdout="/opt/opencode/bin/opencode\n1.18.16\nmodels.json OK\n", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="000", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="200", stderr="", exit_code=0),
+        ]
+        with (
+            patch.object(target, "SMOKE_LEVEL", "full"),
+            patch.object(target, "run", side_effect=results) as run,
+            patch.object(target, "sync_runtime_opencode_config"),
+            patch.object(target, "probe_model_gateway", return_value=True),
+            patch.object(target, "drive_via_serve", return_value=True),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertTrue(target.smoke(self.sandbox))
+        self.assertEqual([call.args[1] for call in run.call_args_list[:3]],
+                         ["uname -m", "python --version", "rg --version"])
+        self.assertIn("unavailable (exit=127)", output.getvalue())
+        self.assertIn("rg: command not found", output.getvalue())
+
+    def test_smoke_stops_when_required_environment_check_fails(self) -> None:
+        for command in ("uname -m", "python --version"):
+            results = []
+            if command == "python --version":
+                results.append(types.SimpleNamespace(stdout="x86_64", stderr="", exit_code=0))
+            results.append(types.SimpleNamespace(stdout="", stderr="required check failed", exit_code=127))
+            with (
+                self.subTest(command=command),
+                patch.object(target, "run", side_effect=results) as run,
+                patch.object(target, "sync_runtime_opencode_config") as sync,
+                patch.object(target, "probe_model_gateway") as probe,
+                contextlib.redirect_stdout(io.StringIO()) as output,
+                self.assertRaisesRegex(AssertionError, "required check failed"),
+            ):
+                target.smoke(self.sandbox)
+            self.assertEqual(run.call_args.args[1], command)
+            self.assertIn("exit=127", output.getvalue())
+            sync.assert_not_called()
+            probe.assert_not_called()
+
     def test_full_smoke_rejects_unverified_opencode_before_model_calls(self) -> None:
         results = [
             types.SimpleNamespace(stdout="x86_64", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="Python 3", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="rg", stderr="", exit_code=0),
             types.SimpleNamespace(stdout="/opt/opencode/bin/opencode\n1.99.0\nmodels.json OK\n", stderr="", exit_code=0),
         ]
         with (
@@ -221,6 +268,8 @@ class ModelGatewayProbeTest(unittest.TestCase):
     def test_full_smoke_fails_when_strict_relay_rejects_any_inference(self) -> None:
         results = [
             types.SimpleNamespace(stdout="x86_64", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="Python 3", stderr="", exit_code=0),
+            types.SimpleNamespace(stdout="rg", stderr="", exit_code=0),
             types.SimpleNamespace(stdout="/opt/opencode/bin/opencode\n1.18.16\nmodels.json OK\n", stderr="", exit_code=0),
             types.SimpleNamespace(stdout="000", stderr="", exit_code=0),
             types.SimpleNamespace(stdout="200", stderr="", exit_code=0),

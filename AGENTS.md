@@ -56,6 +56,12 @@ evaluation conditions.
 
 ### Sandbox Dependencies and Network
 
+- Before starting sandbox smoke tests or trajectory generation on this host,
+  explicitly clear all proxy variants in the launching shell:
+  `export http_proxy= https_proxy= HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= all_proxy=`.
+  Use empty values rather than `unset`, so dotenv cannot restore stale proxies.
+  Use `E2B_DEDICATED_LINE=1` for the Beijing internal sandbox control endpoint;
+  this combination resolved the observed `tls handshake eof` connection failure.
 - Freeze dependencies at image build time. Do not introduce runtime dependency
   downloads or automatic updates. Preserve `OPENCODE_DISABLE_MODELS_FETCH=1`.
 - Verify network isolation rather than assuming that a sandbox creation flag

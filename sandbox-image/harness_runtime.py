@@ -59,6 +59,15 @@ def run_identity(task: dict, model: str, name: str,
         'output': os.getenv('EVAL_MAX_OUTPUT_TOKENS', '32768'),
         'adapter_version': 1,
     }
+    if os.getenv('EVAL_TOOL_ADAPTER_PROFILE'):
+        # This module is also bundled into other harness images without the host
+        # relay adapter. Import only in the opt-in host identity path.
+        from lfm_tool_adapter import configured_profile, metadata, normalize_profile
+        profile = configured_profile()
+        normalize_profile(profile, model)
+        if name != 'opencode':
+            raise ValueError('LFM tool adapter currently supports only OpenCode')
+        spec['tool_adapter'] = metadata(profile)
     if backend != 'e2b':
         spec['backend'] = backend
     payload = json.dumps(spec, sort_keys=True, ensure_ascii=False)

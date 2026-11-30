@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from opencode_runtime_config import configured_extra_body, normalize_extra_body, selected_model_id
+from lfm_tool_adapter import adapt_response, configured_profile, metadata, normalize_profile
+from credential_redaction import sanitize
 
 
 DEFAULT_SPOOL_DIR = "/tmp/e2b-model-relay"
@@ -150,6 +152,7 @@ class E2BModelRelay:
         extra_body: dict[str, Any] | None = None,
         require_params: bool = False,
         model_id: str | None = None,
+        tool_adapter_profile: str = "",
     ) -> None:
         if not upstream_base_url:
             raise ValueError("model relay requires an upstream base URL")
@@ -171,6 +174,7 @@ class E2BModelRelay:
         self.extra_body = normalize_extra_body(extra_body if extra_body is not None else {})
         self.require_params = require_params
         self.model_id = model_id
+        self.tool_adapter_profile = normalize_profile(tool_adapter_profile, model_id)
         if require_params and (not self.extra_body or not model_id):
             raise ValueError("strict model relay requires explicit request parameters and model ID")
         self.audit_lock = threading.Lock()
@@ -180,7 +184,8 @@ class E2BModelRelay:
         with self.audit_lock:
             entries = copy.deepcopy(self.audit_requests)
         posts = [entry for entry in entries if entry["method"] == "POST"]
-        return {"strict": self.require_params, "expected_extra_body": copy.deepcopy(self.extra_body),
+        return {"tool_adapter": metadata(self.tool_adapter_profile) if self.tool_adapter_profile else None,
+                "strict": self.require_params, "expected_extra_body": copy.deepcopy(self.extra_body),
                 "checked_requests": len(posts),
                 "forwarded_requests": sum(bool(entry["forwarded"]) for entry in posts),
                 "rejected_requests": sum(bool(entry.get("rejected")) for entry in posts),
@@ -367,6 +372,7 @@ class E2BModelRelay:
         with self.audit_lock:
             event["sequence"] = len(self.audit_requests) + 1
             self.audit_requests.append(event)
+        payload = None
         if method == "POST":
             try:
                 payload = json.loads(body)
@@ -416,6 +422,12 @@ class E2BModelRelay:
         elif self.require_params and event["path"] not in {"/v1/models", "/models"}:
             self.update_audit(event, rejected=True, status=400, complete=True)
             raise RequestParameterError("unsupported endpoint in strict model relay")
+        if self.tool_adapter_profile and method == "POST" and (
+            event["path"] not in {"/v1/chat/completions", "/chat/completions"}
+            or not isinstance(payload, dict) or payload.get("model") != self.model_id
+        ):
+            self.update_audit(event, rejected=True, status=400, complete=True)
+            raise RequestParameterError("LFM adapter request must match the configured model and chat endpoint")
         headers = {
             "Authorization": f"Bearer {self.upstream_api_key}",
             "Content-Type": "application/json",
@@ -461,6 +473,14 @@ class E2BModelRelay:
                 response_summary = response_evidence(response_body, content_type)
             except Exception as exc:
                 response_summary = {"parse_errors": 1, "evidence_error": type(exc).__name__, "usage": []}
+        if self.tool_adapter_profile and method == "POST" and 200 <= status < 300:
+            response_body, adapter_audit = adapt_response(
+                response_body, content_type, payload,
+                seed=str(envelope.get("request_id") or event["sequence"]),
+            )
+            # The returned response is untouched by redaction; only persisted audit
+            # copies are sanitized, like all other trajectory/log material.
+            self.update_audit(event, tool_adapter=sanitize(adapter_audit))
         self.update_audit(event, status=status, response=response_summary, complete=True)
         return {
             "status": status,
@@ -487,4 +507,5 @@ def start_model_relay_from_env(
         extra_body=configured_extra_body(),
         require_params=require_request_params(),
         model_id=selected_model_id(),
+        tool_adapter_profile=configured_profile(),
     ).start()

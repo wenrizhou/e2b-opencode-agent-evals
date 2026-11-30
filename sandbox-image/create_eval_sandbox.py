@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 from dotenv import load_dotenv
 from e2b import Sandbox
 from e2b_model_relay import relay_enabled, require_request_params, start_model_relay_from_env
+from lfm_tool_adapter import configured_profile
 from opencode_runtime_config import (
     VERIFIED_OPENCODE_VERSION,
     configured_extra_body,
@@ -58,6 +59,7 @@ ALLOW_INTERNET = os.getenv("ALLOW_INTERNET", "0") == "1"
 
 def create_sandbox():
     """创建沙箱。资源给 2C4G——1C1G 跑不动 opencode + 本地服务。"""
+    configured_profile()  # Validate before creating a cloud sandbox.
     extra_body = configured_extra_body()
     relay_mode = relay_enabled()
     if require_request_params() and (not relay_mode or not extra_body):
@@ -261,9 +263,21 @@ def smoke(sbx):
     }
 
     print("\n[1/4] 基础环境")
-    r = run(sbx, "uname -m && python --version && rg --version")
-    print(r.stdout.strip())
-    assert r.exit_code == 0
+    # `rg` is useful for diagnostics but is not a harness dependency.  Keep the
+    # required checks separate so a minimal image does not fail before OpenCode
+    # or the model gateway is tested, and print stderr for actionable failures.
+    required_checks = ["uname -m", "python --version"]
+    for command in required_checks:
+        result = run(sbx, command)
+        output = ((result.stdout or "") + (result.stderr or "")).strip()
+        print(f"  {command}: exit={result.exit_code} {output}")
+        assert result.exit_code == 0, f"基础环境检查失败: {command}: {output}"
+    optional_rg = run(sbx, "rg --version")
+    rg_output = ((optional_rg.stdout or "") + (optional_rg.stderr or "")).strip()
+    if optional_rg.exit_code == 0:
+        print(f"  rg --version: {rg_output}")
+    else:
+        print(f"  rg --version: unavailable (exit={optional_rg.exit_code}) {rg_output}")
 
     print("\n[2/4] OpenCode 可执行 + 模型目录已离线固化")
     r = run(

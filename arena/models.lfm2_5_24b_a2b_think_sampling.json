@@ -6,6 +6,7 @@
       "source_model": "LFM2.5-24B-A2B",
       "gateway_model_id": "/user/linbiyuan/models/LFM2.5-24B-A2B",
       "thinking": true,
+      "tool_adapter_profile": "lfm25",
       "extra_body": {
         "chat_template_kwargs": {
           "enable_thinking": true

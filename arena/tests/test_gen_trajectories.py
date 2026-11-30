@@ -117,6 +117,56 @@ class GenerationTests(unittest.TestCase):
             self.assertEqual(manifest["extra_body"], body)
         self.assertEqual(parent["EVAL_LLM_REQUIRE_REQUEST_PARAMS"], "1")
 
+    def test_adapter_and_strict_request_checks_work_together(self):
+        self.models.write_text(json.dumps({"models": [{
+            "name": "LFM", "gateway_model_id": "/models/LFM2.5-24B-A2B",
+            "tool_adapter_profile": "lfm25", "extra_body": {"temperature": 0.1}}]}))
+        rows = self.gen.execute(self.plan("--limit", "1", "--require-model-request-params"), self.env)
+        self.assertEqual(rows[0]["status"], "completed")
+
+    def test_lfm_adapter_config_is_model_scoped_and_rejects_direct_mode(self):
+        self.models.write_text(json.dumps({"models": [
+            {"name": "LFM", "gateway_model_id": "/models/LFM2.5-24B-A2B", "tool_adapter_profile": "lfm25"},
+            {"name": "Qwen", "gateway_model_id": "Qwen3.6"},
+            {"name": "MiniCPM", "gateway_model_id": "MiniCPM5"},
+        ]}))
+        plan = self.plan()
+        parent = dict(self.env, EVAL_TOOL_ADAPTER_PROFILE="lfm25")
+        expected = {"LFM": "lfm25", "Qwen": "", "MiniCPM": ""}
+        for model in plan.models:
+            child = self.gen.model_environment(plan, parent, model)
+            self.assertEqual(child["EVAL_TOOL_ADAPTER_PROFILE"], expected[model["name"]])
+        self.assertEqual(self.gen.runtime_environment(plan, parent)["EVAL_TOOL_ADAPTER_PROFILE"], "")
+        self.assertIn("lfm_tool_adapter.py", self.gen.experiment_manifest(plan, parent)["code_sha256"])
+        with self.assertRaisesRegex(ValueError, "relay"):
+            self.plan("--connection-mode", "direct")
+        self.models.write_text(json.dumps({"models": [{
+            "name": "Qwen", "gateway_model_id": "Qwen3.6", "tool_adapter_profile": "lfm25"}]}))
+        with self.assertRaisesRegex(ValueError, "LFM"):
+            self.plan()
+
+    def test_adapter_profile_is_frozen_and_verified_in_published_trajectories(self):
+        self.models.write_text(json.dumps({"models": [{
+            "name": "LFM", "gateway_model_id": "/models/LFM2.5-24B-A2B", "tool_adapter_profile": "lfm25"}]}))
+        plan = self.plan("--limit", "1")
+        rows = self.gen.execute(plan, self.env)
+        self.assertEqual(rows[0]["status"], "completed")
+        manifest = json.loads((self.out / "LFM" / "generation_manifest.json").read_text())
+        self.assertEqual(manifest["tool_adapter_profile"], "lfm25")
+        result_path = self.out / rows[0]["source"]
+        record = json.loads(result_path.read_text())
+        record["model_transport"]["request_audit"]["tool_adapter"]["profile"] = "wrong"
+        result_path.write_text(json.dumps(record))
+        invalid = self.gen.inspect_attempt(plan, plan.models[0], "task-1", result_path.parent, 0)
+        self.assertEqual(invalid["status"], "invalid_output")
+        record["model_transport"]["request_audit"]["tool_adapter"]["profile"] = "lfm25"
+        result_path.write_text(json.dumps(record))
+        resumed = self.gen.execute(plan, self.env)
+        self.assertTrue(resumed[0]["skipped"])
+        self.models.write_text(self.models.read_text().replace('"lfm25"', '""'))
+        with self.assertRaisesRegex(ValueError, "manifest|configuration"):
+            self.gen.execute(self.plan("--limit", "1"), self.env)
+
     def test_thinking_parameters_cannot_drift_on_resume(self):
         self.models.write_text(json.dumps({"models": [{
             "name": "Alpha", "gateway_model_id": "api/alpha",

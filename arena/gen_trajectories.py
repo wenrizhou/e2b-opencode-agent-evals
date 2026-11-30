@@ -35,6 +35,7 @@ ARENA = ROOT / "arena"
 SANDBOX = ROOT / "sandbox-image"
 sys.path.insert(0, str(SANDBOX))
 from opencode_runtime_config import normalize_extra_body
+from lfm_tool_adapter import normalize_profile
 
 RUNNER = SANDBOX / "run_task_eval.py"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
@@ -69,6 +70,12 @@ class Plan:
         # Model admission also constructs plans directly rather than using the CLI.
         self.models = [dict(model, extra_body=normalize_extra_body(
             {} if model.get("extra_body") is None else model["extra_body"])) for model in self.models]
+        for model in self.models:
+            profile = normalize_profile(model.get("tool_adapter_profile"), model.get("gateway_model_id"))
+            if profile:
+                if self.connection_mode != "relay":
+                    raise ValueError("LFM tool adapter requires relay connection mode")
+                model["tool_adapter_profile"] = profile
         if self.require_model_request_params:
             if self.connection_mode != "relay":
                 raise ValueError("require-model-request-params requires relay connection mode")
@@ -185,7 +192,7 @@ def build_plan(args: argparse.Namespace) -> Plan:
         if model_id is not None and (not isinstance(model_id, str) or not model_id.strip()):
             raise ValueError("gateway_model_id must be a nonempty string or null")
         chosen.append(dict({key: model.get(key) for key in
-                            ("name", "source_model", "gateway_model_id", "thinking")},
+                            ("name", "source_model", "gateway_model_id", "thinking", "tool_adapter_profile")},
                            extra_body=extra_body))
     redeploy_from = {}
     for value in args.redeploy_from:
@@ -258,13 +265,14 @@ def runtime_environment(plan: Plan, env: dict[str, str]) -> dict[str, str]:
                  OPENCODE_DISABLE_MODELS_FETCH="1", PYTHONUNBUFFERED="1",
                  OPENCODE_RETRY_TURN_WAIT=str(plan.retry_turn_wait),
                  EVAL_LLM_REQUIRE_REQUEST_PARAMS="1" if plan.require_model_request_params else "0",
-                 EVAL_LLM_EXTRA_BODY="{}")
+                 EVAL_LLM_EXTRA_BODY="{}", EVAL_TOOL_ADAPTER_PROFILE="")
     return child
 
 
 def model_environment(plan: Plan, env: dict[str, str], model: dict[str, Any]) -> dict[str, str]:
     # Always override both fields, including an unset model's empty parameters.
     return dict(env, EVAL_LLM_MODEL=model["gateway_model_id"],
+                EVAL_TOOL_ADAPTER_PROFILE=model.get("tool_adapter_profile") or "",
                 EVAL_LLM_EXTRA_BODY=json.dumps(model["extra_body"], sort_keys=True, separators=(",", ":")),
                 EVAL_LLM_REQUIRE_REQUEST_PARAMS="1" if plan.require_model_request_params else "0")
 
@@ -290,7 +298,8 @@ def experiment_manifest(plan: Plan, env: dict[str, str]) -> dict[str, Any]:
             assets[raw] = actual
     code_paths = [Path(__file__).resolve(), RUNNER, SANDBOX / "opencode.json", SANDBOX / "opencode_runtime_config.py",
                   SANDBOX / "create_eval_sandbox.py", SANDBOX / "e2b_model_relay.py",
-                  SANDBOX / "sandbox_model_relay_server.py", SANDBOX / "credential_redaction.py"]
+                  SANDBOX / "sandbox_model_relay_server.py", SANDBOX / "credential_redaction.py",
+                  SANDBOX / "lfm_tool_adapter.py"]
     # Only non-secret settings that affect execution belong in the manifest.
     settings = {key: env.get(key) for key in (
         "EVAL_IMAGE", "E2B_TEMPLATE", "AGS_TEMPLATE", "E2B_DOMAIN", "E2B_DEDICATED_LINE",
@@ -502,6 +511,10 @@ def inspect_attempt(plan: Plan, model: dict[str, Any], task_id: str,
                 or (record.get("task") or {}).get("task_id") != task_id
                 or (record.get("model") or {}).get("model_id") != model["gateway_model_id"]
                 or normalize_extra_body((record.get("model") or {}).get("extra_body", {})) != model["extra_body"]
+                or (model.get("tool_adapter_profile") and not pre_relay_failure and (
+                    ((record.get("model_transport") or {}).get("request_audit") or {}).get("tool_adapter", {})
+                    != {"profile": model["tool_adapter_profile"], "version": 1,
+                        "resampling": False, "format_prompt": False}))
                 or (record.get("sandbox") or {}).get("image") != os_image(plan)
                 or ((record.get("model_transport") or {}).get("type") != (
                     "e2b_control_relay" if plan.connection_mode == "relay" else "direct")
@@ -592,6 +605,7 @@ def run_job(plan: Plan, model: dict[str, Any], task: dict[str, Any],
     attempt.mkdir(parents=True)
     atomic_json(attempt / "request.json", {"model": model["name"], "task_id": task_id,
                                           "extra_body": model["extra_body"],
+                                          "tool_adapter_profile": model.get("tool_adapter_profile") or "",
                                           "upstream_base_url": env["EVAL_LLM_BASE_URL"],
                                           "turn_wait": plan.turn_wait,
                                           "retry_turn_wait": plan.retry_turn_wait,
